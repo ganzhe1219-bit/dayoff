@@ -1054,9 +1054,13 @@
     }
     container.innerHTML = state.myLeaves.map(l => {
       const isCancelled = l.status.includes('已銷假');
+      const isPendingSub = l.status.includes('待排');
       const { diffDays } = getDateStatus(l.date);
       const canCancel = !isCancelled && (state.isHR || diffDays >= 1);
-      const badgeCls = isCancelled ? 'badge-green' : (l.status.includes('待排') ? 'badge-orange' : 'badge-blue');
+      const badgeCls = isCancelled ? 'badge-blue' : (isPendingSub ? 'badge-orange' : 'badge-green');
+      const subHtml = l.substitute
+        ? `<span class="nowrap" style="font-size:14px; color:#555;">代班：${l.substitute}</span>`
+        : (isPendingSub ? `<span class="nowrap" style="font-size:14px; color:#e65100;">代班：尚未排定</span>` : '');
       const actionHtml = isCancelled
         ? ''
         : (canCancel
@@ -1072,7 +1076,7 @@
             </div>
             <div class="leave-meta">
               <span class="badge ${badgeCls}">${l.status}</span>
-              <span class="nowrap" style="font-size:14px; color:#555;">代班：${l.substitute || '尚未排定'}</span>
+              ${subHtml}
             </div>
           </div>
           ${actionHtml}
