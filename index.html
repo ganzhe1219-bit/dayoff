@@ -14,6 +14,8 @@
       --warn-light: #fff3e0;
       --danger: #c62828;
       --danger-light: #ffebee;
+      --sub: #6a1b9a;
+      --sub-light: #f3e5f5;
       --border: #d8dde2;
       --bg: #f4f6f8;
     }
@@ -136,7 +138,7 @@
     }
     .tab-btn.active { background: var(--primary); color: #fff; }
 
-    /* 行事曆（強制 7 欄嚴格等寬，修正手機歪斜） */
+    /* 行事曆（強制 7 欄嚴格等寬） */
     .cal-header {
       display: flex;
       justify-content: space-between;
@@ -208,6 +210,7 @@
     .cal-day.avail { border-color: #a5d6a7; background: #f9fff9; }
     .cal-day.special { border-color: #ffcc80; background: var(--warn-light); }
     .cal-day.full { border-color: #ef9a9a; background: var(--danger-light); }
+    .cal-day.sub-duty { border-color: #ce93d8; background: var(--sub-light); }
     .cal-day.selected {
       border: 2px solid var(--primary);
       background: #c8e6c9;
@@ -225,6 +228,7 @@
     .q-ok { color: #1b5e20; font-weight: 800; }
     .q-zero { color: #c62828; font-weight: 800; }
     .q-warn { color: #e65100; font-weight: 800; font-size: 11px; }
+    .q-sub { color: var(--sub); font-weight: 800; font-size: 11px; }
     .q-muted { color: #9e9e9e; font-weight: bold; font-size: 11px; }
 
     .legend {
@@ -530,9 +534,10 @@
         <div id="calGrid" class="cal-grid"></div>
         <div class="legend">
           <span>🟢 綠字＝可請</span>
-          <span>🔴 紅字＝該時段額滿</span>
-          <span>🟠 3工作天內（特例）</span>
-          <span>⬜ 休息日／未開放</span>
+          <span>🔴 紅字＝額滿</span>
+          <span>🟠 3工作天內</span>
+          <span>🟣 已排代班</span>
+          <span>⬜ 休息／未開放</span>
         </div>
       </div>
 
@@ -629,6 +634,7 @@
     proxyList: [],
     annualLeave: { total: 0, used: 0, remaining: 0 },
     dailyQuota: {},
+    substituteDates: {},
     compLeaves: [],
     myLeaves: [],
     specialLeaves: [],
@@ -720,6 +726,7 @@
     state.proxyList = data.proxyList || [];
     state.annualLeave = data.annualLeave || { total: 0, used: 0, remaining: 0 };
     state.dailyQuota = data.dailyQuota || {};
+    state.substituteDates = data.substituteDates || {};
     state.compLeaves = data.compLeaves || [];
     state.myLeaves = data.myLeaves || [];
     state.specialLeaves = data.specialLeaves || [];
@@ -935,7 +942,8 @@
     const isBeyondLimit = target > maxDate;
     const isTemp = !isPast && workingDays <= 3;
     const isFull = q.s1 <= 0 && q.s2 <= 0;
-    return { isPast, isRest, isBeyondLimit, isTemp, isFull, diffDays, workingDays, q };
+    const subTarget = state.substituteDates[dateStr] || '';
+    return { isPast, isRest, isBeyondLimit, isTemp, isFull, subTarget, diffDays, workingDays, q };
   }
 
   function isDateSpecialForPeriod(dateStr, period) {
@@ -987,18 +995,23 @@
 
     for (let d = 1; d <= daysInMonth; d++) {
       const dateStr = `${state.year}/${String(state.month).padStart(2,'0')}/${String(d).padStart(2,'0')}`;
-      const { isPast, isRest, isBeyondLimit, isTemp, isFull, q } = getDateStatus(dateStr);
+      const { isPast, isRest, isBeyondLimit, isTemp, isFull, subTarget, q } = getDateStatus(dateStr);
 
       const cell = document.createElement('div');
       cell.className = 'cal-day';
 
       let tagHtml = '';
       let clickable = true;
+      let isSubBlocked = false;
 
       if (isPast && !state.isHR) {
         cell.classList.add('past');
         tagHtml = `<span class="q-muted">-</span>`;
         clickable = false;
+      } else if (subTarget) {
+        cell.classList.add('sub-duty');
+        tagHtml = `<span class="q-sub">已排<br>代班</span>`;
+        isSubBlocked = !state.isHR;
       } else if (isRest && !state.isHR) {
         cell.classList.add('rest');
         tagHtml = `<span class="q-muted">休息日</span>`;
@@ -1032,7 +1045,16 @@
 
       cell.innerHTML = `<div class="day-num">${d}</div><div class="day-tag">${tagHtml}</div>`;
 
-      if (clickable) {
+      if (isSubBlocked) {
+        cell.onclick = () => {
+          Swal.fire({
+            icon: 'warning',
+            title: '當天已排定代班',
+            html: `您於 <strong>${dateStr}</strong> 已排定代班（被代班人：${subTarget}），整天禁止請假。<br><br><strong style="color:#c62828;">如有異動需求，請洽人事承辦。</strong>`,
+            confirmButtonText: '我知道了'
+          });
+        };
+      } else if (clickable) {
         cell.onclick = () => toggleDate(dateStr);
       }
       grid.appendChild(cell);
@@ -1164,7 +1186,26 @@
     btn.disabled = !valid;
   }
 
-  async function submitLeave() {
+  async function submitLeave(forceOverrideSub = false) {
+    // 人事代操作前端先檢查是否選到已排代班日期，跳警告確認後才強制送出
+    if (state.isHR && !forceOverrideSub) {
+      const subConflicts = state.selectedDates.filter(d => Boolean(state.substituteDates[d]));
+      if (subConflicts.length > 0) {
+        const detail = subConflicts.map(d => `${d}（代班：${state.substituteDates[d]}）`).join('<br>');
+        const ok = await Swal.fire({
+          icon: 'warning',
+          title: '⚠️ 代班衝突警告',
+          html: `<strong>${state.activeUser.name}</strong> 於以下日期已被排定代班：<br><br>${detail}<br><br>確定要強制送出請假嗎？（送出後請記得至待排代班看板重排代班人員）`,
+          showCancelButton: true,
+          confirmButtonText: '強制送出',
+          cancelButtonText: '取消',
+          confirmButtonColor: '#e65100'
+        });
+        if (!ok.isConfirmed) return;
+        forceOverrideSub = true;
+      }
+    }
+
     const reasonGroupVisible = !document.getElementById('reasonGroup').classList.contains('hidden');
     const payload = {
       action: 'submitLeave',
@@ -1176,11 +1217,29 @@
       compLeaveDate: document.getElementById('compLeaveSelect').value || '',
       isAbroad: document.getElementById('isAbroadSelect').value,
       abroadPlace: document.getElementById('abroadPlaceInput').value.trim(),
-      reason: reasonGroupVisible ? document.getElementById('reasonInput').value.trim() : ''
+      reason: reasonGroupVisible ? document.getElementById('reasonInput').value.trim() : '',
+      forceOverrideSub: forceOverrideSub
     };
 
     Swal.fire({ title: '資料送出中...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
     const res = await callGas(payload);
+
+    // 後端即時偵測到代班衝突（人事代操作時提供二次確認強制送出）
+    if (res.status === 'sub_conflict_warning' && state.isHR) {
+      const ok = await Swal.fire({
+        icon: 'warning',
+        title: '⚠️ 代班衝突警告',
+        html: `${res.message}<br><br>（送出後請記得至待排代班看板重排代班人員）`,
+        showCancelButton: true,
+        confirmButtonText: '強制送出',
+        cancelButtonText: '取消',
+        confirmButtonColor: '#e65100'
+      });
+      if (ok.isConfirmed) {
+        return submitLeave(true);
+      }
+      return;
+    }
 
     if (res.status === 'mixed_submitted') {
       await Swal.fire({
@@ -1328,7 +1387,6 @@
     }).join('');
   }
 
-  // 渲染人事看板：待排代班與代班衝突清單
   function renderPendingSubstitutes() {
     const container = document.getElementById('pendingSubstitutesList');
     if (state.pendingSubstitutes.length === 0) {
