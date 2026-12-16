@@ -16,6 +16,10 @@
       --danger-light: #ffebee;
       --sub: #6a1b9a;
       --sub-light: #f3e5f5;
+      --approved: #0d47a1;
+      --approved-light: #e3f2fd;
+      --pending: #ef6c00;
+      --pending-light: #fff8e1;
       --border: #d8dde2;
       --bg: #f4f6f8;
     }
@@ -211,6 +215,8 @@
     .cal-day.special { border-color: #ffcc80; background: var(--warn-light); }
     .cal-day.full { border-color: #ef9a9a; background: var(--danger-light); }
     .cal-day.sub-duty { border-color: #ce93d8; background: var(--sub-light); }
+    .cal-day.my-approved { border-color: #64b5f6; background: var(--approved-light); }
+    .cal-day.my-pending { border-color: #ffd54f; background: var(--pending-light); }
     .cal-day.selected {
       border: 2px solid var(--primary);
       background: #c8e6c9;
@@ -229,11 +235,13 @@
     .q-zero { color: #c62828; font-weight: 800; }
     .q-warn { color: #e65100; font-weight: 800; font-size: 11px; }
     .q-sub { color: var(--sub); font-weight: 800; font-size: 11px; }
+    .q-approved { color: var(--approved); font-weight: 800; font-size: 11px; }
+    .q-pending { color: var(--pending); font-weight: 800; font-size: 11px; }
     .q-muted { color: #9e9e9e; font-weight: bold; font-size: 11px; }
 
     .legend {
       display: flex;
-      gap: 8px 14px;
+      gap: 6px 12px;
       flex-wrap: wrap;
       font-size: 13px;
       margin-top: 10px;
@@ -533,10 +541,11 @@
         </div>
         <div id="calGrid" class="cal-grid"></div>
         <div class="legend">
+          <span>🔵 已准假</span>
+          <span>🟡 申請中</span>
+          <span>🟣 已排代班</span>
           <span>🟢 綠字＝可請</span>
           <span>🔴 紅字＝額滿</span>
-          <span>🟠 3工作天內</span>
-          <span>🟣 已排代班</span>
           <span>⬜ 休息／未開放</span>
         </div>
       </div>
@@ -635,6 +644,7 @@
     annualLeave: { total: 0, used: 0, remaining: 0 },
     dailyQuota: {},
     substituteDates: {},
+    myLeaveMap: {},
     compLeaves: [],
     myLeaves: [],
     specialLeaves: [],
@@ -727,6 +737,7 @@
     state.annualLeave = data.annualLeave || { total: 0, used: 0, remaining: 0 };
     state.dailyQuota = data.dailyQuota || {};
     state.substituteDates = data.substituteDates || {};
+    state.myLeaveMap = data.myLeaveMap || {};
     state.compLeaves = data.compLeaves || [];
     state.myLeaves = data.myLeaves || [];
     state.specialLeaves = data.specialLeaves || [];
@@ -943,7 +954,8 @@
     const isTemp = !isPast && workingDays <= 3;
     const isFull = q.s1 <= 0 && q.s2 <= 0;
     const subTarget = state.substituteDates[dateStr] || '';
-    return { isPast, isRest, isBeyondLimit, isTemp, isFull, subTarget, diffDays, workingDays, q };
+    const myDayLeaves = state.myLeaveMap[dateStr] || [];
+    return { isPast, isRest, isBeyondLimit, isTemp, isFull, subTarget, myDayLeaves, diffDays, workingDays, q };
   }
 
   function isDateSpecialForPeriod(dateStr, period) {
@@ -961,6 +973,35 @@
       if (period === '下午') return s.q.s2 <= 0;
     }
     return false;
+  }
+
+  function shortPeriodLabel(period) {
+    if (period === '早上' || period === '上午') return '(早)';
+    if (period === '下午') return '(午)';
+    if (period === '晚上') return '(晚)';
+    return '';
+  }
+
+  // 點擊月曆上「已准假」或「申請中」的日期，彈窗顯示當日請假明細
+  function showMyLeaveDetail(dateStr, items) {
+    const allApproved = items.every(i => i.category === 'approved');
+    const html = items.map(item => {
+      const subText = item.substitute ? item.substitute : (item.status === '待排代班' ? '尚未排定' : '無須代班');
+      return `
+        <div style="text-align:left; background:#f8f9fa; border-radius:8px; padding:10px 12px; margin-bottom:8px; font-size:15px; line-height:1.6;">
+          <div><strong>假別時段：</strong>${item.leaveType}（${item.period}）</div>
+          <div><strong>目前進度：</strong><span style="color:${item.category === 'approved' ? '#0d47a1' : '#ef6c00'}; font-weight:bold;">${item.status}</span></div>
+          <div><strong>代班人員：</strong>${subText}</div>
+        </div>
+      `;
+    }).join('');
+
+    Swal.fire({
+      icon: allApproved ? 'success' : 'info',
+      title: `${dateStr} 請假明細`,
+      html: html,
+      confirmButtonText: '我知道了'
+    });
   }
 
   function renderCalendar() {
@@ -995,7 +1036,7 @@
 
     for (let d = 1; d <= daysInMonth; d++) {
       const dateStr = `${state.year}/${String(state.month).padStart(2,'0')}/${String(d).padStart(2,'0')}`;
-      const { isPast, isRest, isBeyondLimit, isTemp, isFull, subTarget, q } = getDateStatus(dateStr);
+      const { isPast, isRest, isBeyondLimit, isTemp, isFull, subTarget, myDayLeaves, q } = getDateStatus(dateStr);
 
       const cell = document.createElement('div');
       cell.className = 'cal-day';
@@ -1003,15 +1044,26 @@
       let tagHtml = '';
       let clickable = true;
       let isSubBlocked = false;
+      let isMyLeaveDay = false;
 
-      if (isPast && !state.isHR) {
-        cell.classList.add('past');
-        tagHtml = `<span class="q-muted">-</span>`;
-        clickable = false;
+      if (myDayLeaves.length > 0) {
+        isMyLeaveDay = true;
+        const allApproved = myDayLeaves.every(i => i.category === 'approved');
+        const label = allApproved ? '已准假' : '申請中';
+        const cls = allApproved ? 'q-approved' : 'q-pending';
+        const suffix = (myDayLeaves.length === 1 && myDayLeaves[0].period !== '全天')
+          ? `<br>${shortPeriodLabel(myDayLeaves[0].period)}`
+          : '';
+        cell.classList.add(allApproved ? 'my-approved' : 'my-pending');
+        tagHtml = `<span class="${cls}">${label}${suffix}</span>`;
       } else if (subTarget) {
         cell.classList.add('sub-duty');
         tagHtml = `<span class="q-sub">已排<br>代班</span>`;
         isSubBlocked = !state.isHR;
+      } else if (isPast && !state.isHR) {
+        cell.classList.add('past');
+        tagHtml = `<span class="q-muted">-</span>`;
+        clickable = false;
       } else if (isRest && !state.isHR) {
         cell.classList.add('rest');
         tagHtml = `<span class="q-muted">休息日</span>`;
@@ -1045,7 +1097,9 @@
 
       cell.innerHTML = `<div class="day-num">${d}</div><div class="day-tag">${tagHtml}</div>`;
 
-      if (isSubBlocked) {
+      if (isMyLeaveDay) {
+        cell.onclick = () => showMyLeaveDetail(dateStr, myDayLeaves);
+      } else if (isSubBlocked) {
         cell.onclick = () => {
           Swal.fire({
             icon: 'warning',
@@ -1187,7 +1241,6 @@
   }
 
   async function submitLeave(forceOverrideSub = false) {
-    // 人事代操作前端先檢查是否選到已排代班日期，跳警告確認後才強制送出
     if (state.isHR && !forceOverrideSub) {
       const subConflicts = state.selectedDates.filter(d => Boolean(state.substituteDates[d]));
       if (subConflicts.length > 0) {
@@ -1224,7 +1277,6 @@
     Swal.fire({ title: '資料送出中...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
     const res = await callGas(payload);
 
-    // 後端即時偵測到代班衝突（人事代操作時提供二次確認強制送出）
     if (res.status === 'sub_conflict_warning' && state.isHR) {
       const ok = await Swal.fire({
         icon: 'warning',
