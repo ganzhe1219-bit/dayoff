@@ -136,7 +136,7 @@
     }
     .tab-btn.active { background: var(--primary); color: #fff; }
 
-    /* 行事曆 */
+    /* 行事曆（拉高格子＋放大加粗餘額＋紅綠區分） */
     .cal-header {
       display: flex;
       justify-content: space-between;
@@ -179,10 +179,10 @@
       white-space: nowrap;
     }
     .cal-day {
-      min-height: 70px;
+      min-height: 84px;
       border: 1px solid var(--border);
       border-radius: 10px;
-      padding: 5px 2px;
+      padding: 7px 2px;
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -207,12 +207,16 @@
     }
     .day-num { font-weight: bold; font-size: 16px; line-height: 1.2; }
     .day-tag {
-      font-size: 11px;
-      font-weight: bold;
+      font-size: 13.5px;
+      font-weight: 800;
       text-align: center;
-      line-height: 1.25;
+      line-height: 1.35;
       white-space: nowrap;
     }
+    .q-ok { color: #1b5e20; font-weight: 800; }
+    .q-zero { color: #c62828; font-weight: 800; }
+    .q-warn { color: #e65100; font-weight: 800; font-size: 12px; }
+    .q-muted { color: #9e9e9e; font-weight: bold; font-size: 12px; }
 
     .legend {
       display: flex;
@@ -471,9 +475,9 @@
         </div>
         <div id="calGrid" class="cal-grid"></div>
         <div class="legend">
-          <span>🟢 可請假</span>
+          <span>🟢 綠字＝可請</span>
+          <span>🔴 紅字＝該時段額滿</span>
           <span>🟠 3天內臨時（特例）</span>
-          <span>🔴 已額滿（特例）</span>
           <span>⬜ 未開放</span>
         </div>
       </div>
@@ -482,7 +486,7 @@
         <h2>填寫假單明細</h2>
 
         <div id="specialAlert" class="alert-box alert-warn">
-          ⚠️ 您選取的日期包含「<strong>3天內臨時請假</strong>」或「<strong>人數已額滿</strong>」，送出後將轉入<strong>特例與臨時請假表單</strong>（須填寫事由，並經人事確認與領班核章後始生效）。
+          ⚠️ 您選取的日期中包含「<strong>3天內臨時請假</strong>」或「<strong>所選時段額滿</strong>」，送出時系統將自動拆單：正常日期直接登記，特例日期轉入<strong>特例與臨時請假表單</strong>（須填寫事由，並經人事確認與領班核章後始生效）。
         </div>
 
         <div class="form-group">
@@ -494,12 +498,7 @@
 
         <div class="form-group">
           <label>請假時段 *</label>
-          <select id="periodSelect" onchange="onDateOrPeriodChange()">
-            <option value="全天">全天</option>
-            <option value="上午">上午</option>
-            <option value="下午">下午</option>
-            <option value="晚上">晚上</option>
-          </select>
+          <select id="periodSelect" onchange="onDateOrPeriodChange()"></select>
         </div>
 
         <div class="form-group">
@@ -597,6 +596,12 @@
     return await res.json();
   }
 
+  function getShiftCategory(shift) {
+    if (shift === '大夜班') return 'graveyard';
+    if (['夜間清運班', '清運班', '廚餘班'].includes(shift)) return 'night';
+    return 'day';
+  }
+
   function onBindShiftChange() {
     const val = document.getElementById('bindShift').value;
     const isAdmin = (val === '人事' || val === '領班');
@@ -684,6 +689,7 @@
       document.getElementById('annualLeaveBar').innerHTML =
         `<span class="nowrap">🌴 特休假剩餘：${al.remaining} 天</span>` +
         `<span class="nowrap" style="font-weight:normal; font-size:14px;">（總計 ${al.total} 天／已請 ${al.used} 天）</span>`;
+      renderPeriodOptions();
       renderCompLeaveBar();
       switchTab(currentTab);
       renderCalendar();
@@ -700,6 +706,19 @@
         : `待處理特例／臨時請假申請（共 ${state.specialLeaves.length} 筆）`;
       renderSpecialLeaves();
     }
+  }
+
+  // 依班別動態產生請假時段選項
+  function renderPeriodOptions() {
+    const sel = document.getElementById('periodSelect');
+    const prevVal = sel.value;
+    const cat = getShiftCategory(state.activeUser.shift);
+    let opts = ['全天', '早上', '下午'];
+    if (cat === 'graveyard') opts = ['全天'];
+    else if (cat === 'night') opts = ['全天', '下午', '晚上'];
+
+    sel.innerHTML = opts.map(o => `<option value="${o}">${o}</option>`).join('');
+    sel.value = opts.includes(prevVal) ? prevVal : '全天';
   }
 
   function renderCompLeaveBar() {
@@ -764,7 +783,6 @@
     return new Date(now.getFullYear(), now.getMonth(), now.getDate());
   }
 
-  // 每月 1 號開放請假至下個月底
   function getMaxAllowedDate() {
     const now = new Date();
     return new Date(now.getFullYear(), now.getMonth() + 2, 0);
@@ -797,12 +815,30 @@
     const target = new Date(y, m - 1, d);
     const diffDays = Math.floor((target - getTodayZero()) / (1000 * 60 * 60 * 24));
     const maxDate = getMaxAllowedDate();
-    const q = state.dailyQuota[dateStr] || { am: 0, pm: 0 };
+    const q = state.dailyQuota[dateStr] || { s1: 0, s2: 0 };
     const isPast = diffDays < 0;
     const isBeyondLimit = target > maxDate;
     const isTemp = diffDays >= 0 && diffDays <= 3;
-    const isFull = q.am <= 0 && q.pm <= 0;
+    const isFull = q.s1 <= 0 && q.s2 <= 0;
     return { isPast, isBeyondLimit, isTemp, isFull, diffDays, q };
+  }
+
+  // 檢查單一日期在目前選擇的時段下是否會觸發特例
+  function isDateSpecialForPeriod(dateStr, period) {
+    const s = getDateStatus(dateStr);
+    if (s.isTemp) return true;
+    const cat = getShiftCategory(state.activeUser.shift);
+    if (cat === 'graveyard') return s.q.s1 <= 0;
+    if (cat === 'night') {
+      if (period === '全天') return s.q.s1 <= 0 || s.q.s2 <= 0;
+      if (period === '下午') return s.q.s1 <= 0;
+      if (period === '晚上') return s.q.s2 <= 0;
+    } else {
+      if (period === '全天') return s.q.s1 <= 0 || s.q.s2 <= 0;
+      if (period === '早上') return s.q.s1 <= 0;
+      if (period === '下午') return s.q.s2 <= 0;
+    }
+    return false;
   }
 
   function renderCalendar() {
@@ -818,6 +854,10 @@
     const maxVal = maxD.getFullYear() * 12 + (maxD.getMonth() + 1);
     const curVal = state.year * 12 + state.month;
     nextBtn.disabled = (!state.isHR && curVal >= maxVal);
+
+    const cat = getShiftCategory(state.activeUser.shift);
+    const lbl1 = (cat === 'night') ? '午' : '早';
+    const lbl2 = (cat === 'night') ? '晚' : '午';
 
     const grid = document.getElementById('calGrid');
     grid.innerHTML = '';
@@ -838,25 +878,34 @@
       const cell = document.createElement('div');
       cell.className = 'cal-day';
 
-      let tagHtml = `上${q.am}<br>下${q.pm}`;
+      let tagHtml = '';
       let clickable = true;
 
       if (isPast && !state.isHR) {
         cell.classList.add('past');
-        tagHtml = '-';
+        tagHtml = `<span class="q-muted">-</span>`;
         clickable = false;
       } else if (isBeyondLimit && !state.isHR) {
         cell.classList.add('locked');
-        tagHtml = '未開放';
+        tagHtml = `<span class="q-muted">未開放</span>`;
         clickable = false;
       } else if (isFull) {
         cell.classList.add('full');
-        tagHtml = state.isHR ? '已滿<br>人事' : '已滿<br>特例';
-      } else if (isTemp) {
+        tagHtml = state.isHR
+          ? `<span class="q-zero">已滿<br>人事</span>`
+          : `<span class="q-zero">已滿<br>特例</span>`;
+      } else if (isTemp && !state.isHR) {
         cell.classList.add('special');
-        tagHtml = state.isHR ? `上${q.am}<br>下${q.pm}` : '3日內<br>特例';
+        tagHtml = `<span class="q-warn">3日內<br>特例</span>`;
       } else {
         cell.classList.add('avail');
+        if (cat === 'graveyard') {
+          tagHtml = `<span class="${q.s1 > 0 ? 'q-ok' : 'q-zero'}">剩${q.s1}</span>`;
+        } else {
+          const c1 = q.s1 > 0 ? 'q-ok' : 'q-zero';
+          const c2 = q.s2 > 0 ? 'q-ok' : 'q-zero';
+          tagHtml = `<span class="${c1}">${lbl1}${q.s1}</span><br><span class="${c2}">${lbl2}${q.s2}</span>`;
+        }
       }
 
       if (state.selectedDates.includes(dateStr)) {
@@ -884,13 +933,12 @@
 
   function hasSpecialSelected() {
     if (state.isHR) return false;
-    return state.selectedDates.some(d => {
-      const s = getDateStatus(d);
-      return s.isTemp || s.isFull;
-    });
+    const period = document.getElementById('periodSelect').value || '全天';
+    return state.selectedDates.some(d => isDateSpecialForPeriod(d, period));
   }
 
   function onDateOrPeriodChange() {
+    document.getElementById('specialAlert').style.display = hasSpecialSelected() ? 'block' : 'none';
     updateLeaveTypeOptions();
     updateReasonVisibility();
     validateForm();
@@ -940,7 +988,6 @@
     document.getElementById('compLeaveGroup').classList.toggle('hidden', sel.value !== '補休');
   }
 
-  // 控制請假事由顯示：選特休/補休/喪假/婚假（且非特例）時不顯示
   function updateReasonVisibility() {
     const leaveType = document.getElementById('leaveTypeSelect').value;
     const isSpecial = hasSpecialSelected();
@@ -949,12 +996,7 @@
     const reasonGroup = document.getElementById('reasonGroup');
     const reasonLabel = document.getElementById('reasonLabel');
     reasonGroup.classList.toggle('hidden', !needReason);
-
-    if (isSpecial) {
-      reasonLabel.textContent = '特例／臨時請假事由 *';
-    } else {
-      reasonLabel.textContent = '請假事由 *';
-    }
+    reasonLabel.textContent = isSpecial ? '特例／臨時請假事由 *' : '請假事由 *';
   }
 
   function renderSelectedChips() {
@@ -1022,11 +1064,28 @@
     Swal.fire({ title: '資料送出中...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
     const res = await callGas(payload);
 
-    if (res.status === 'special_submitted') {
+    if (res.status === 'mixed_submitted') {
+      await Swal.fire({
+        icon: 'info',
+        title: '已自動分流送出',
+        html:
+          `<div style="text-align:left; font-size:15px; line-height:1.6;">` +
+          `✅ <strong>已正常登記（${res.statusHint}）：</strong><br>${res.normalDates.join('、')}<br><br>` +
+          `⚠️ <strong>已轉特例申請：</strong><br>${res.specialDates.join('<br>')}<br><br>` +
+          `<strong style="color:#c62828;">請務必另以 LINE 訊息通知【人事承辦】與【領班】進行特例簽核！</strong>` +
+          `</div>`,
+        confirmButtonText: '我知道了'
+      });
+      resetFormAndReload();
+    } else if (res.status === 'special_submitted') {
       await Swal.fire({
         icon: 'warning',
         title: '已送出特例請假申請',
-        html: `${res.message}<br><br><strong style="color:#c62828;">⚠️ 請務必另以 LINE 訊息通知【人事承辦】與【領班】進行簽核！</strong>`,
+        html:
+          `<div style="text-align:left; font-size:15px; line-height:1.6;">` +
+          `${res.specialDates.join('<br>')}<br><br>` +
+          `<strong style="color:#c62828;">⚠️ 請務必另以 LINE 訊息通知【人事承辦】與【領班】進行簽核！</strong>` +
+          `</div>`,
         confirmButtonText: '我知道了'
       });
       resetFormAndReload();
@@ -1110,6 +1169,11 @@
         actionsHtml = `<span style="font-size:14px; color:#888;">已送交領班，等候核章中</span>`;
       }
 
+      const cat = getShiftCategory(item.shift);
+      let quotaText = `早上 ${item.remainS1} 人／下午 ${item.remainS2} 人`;
+      if (cat === 'night') quotaText = `下午 ${item.remainS1} 人／晚上 ${item.remainS2} 人`;
+      else if (cat === 'graveyard') quotaText = `剩餘 ${item.remainS1} 人`;
+
       return `
         <div class="special-card">
           <div class="special-row">
@@ -1124,7 +1188,7 @@
           <div style="margin:6px 0; color:#333;">事由：${item.reason || '無'}</div>
           <div class="quota-pill">
             <span class="nowrap">📊 當日剩餘額度：</span>
-            <span class="nowrap">上午 ${item.remainAm} 人／下午 ${item.remainPm} 人</span>
+            <span class="nowrap">${quotaText}</span>
             <span class="nowrap">（上限 ${item.quotaLimit} 人）</span>
           </div>
           <div class="special-row" style="margin-top:8px;">
