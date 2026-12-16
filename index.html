@@ -982,7 +982,6 @@
     return '';
   }
 
-  // 點擊月曆上「已准假」或「申請中」的日期，彈窗顯示當日請假明細
   function showMyLeaveDetail(dateStr, items) {
     const allApproved = items.every(i => i.category === 'approved');
     const html = items.map(item => {
@@ -1446,9 +1445,9 @@
       return;
     }
     container.innerHTML = state.pendingSubstitutes.map((item, idx) => {
-      const isConflict = item.conflict && item.conflict.includes('代班人當天也請假');
+      const isConflict = item.conflict && item.conflict.includes('⚠️');
       const badgeHtml = isConflict
-        ? `<span class="badge badge-red">⚠️ 代班人當天也請假</span>`
+        ? `<span class="badge badge-red">${item.conflict}</span>`
         : `<span class="badge badge-orange">待排代班</span>`;
       return `
         <div class="special-card ${isConflict ? 'conflict-card' : ''}">
