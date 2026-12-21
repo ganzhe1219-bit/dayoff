@@ -68,8 +68,34 @@
       align-items: baseline;
       gap: 6px;
     }
+    .user-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
     #displayUserName { font-size: 19px; white-space: nowrap; }
     #displayUserMeta { color: #555; font-size: 15px; white-space: nowrap; }
+    .sync-status {
+      font-size: 12px;
+      color: #666;
+      margin-top: 6px;
+    }
+    .btn-refresh {
+      padding: 4px 10px;
+      border: 1px solid var(--border);
+      border-radius: 99px;
+      background: #fff;
+      color: var(--primary);
+      font-size: 12px;
+      font-weight: bold;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .btn-refresh:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
 
     .annual-bar {
       margin-top: 10px;
@@ -581,8 +607,12 @@
           <strong id="displayUserName"></strong>
           <span id="displayUserMeta"></span>
         </div>
-        <span id="displayRoleBadge" class="badge badge-green"></span>
+        <div class="user-actions">
+          <span id="displayRoleBadge" class="badge badge-green"></span>
+          <button id="refreshBtn" class="btn-refresh" onclick="manualRefresh()">🔄 更新</button>
+        </div>
       </div>
+      <div id="syncStatusText" class="sync-status"></div>
 
       <!-- 隊員特休假與補休餘額顯示 -->
       <div id="annualLeaveBar" class="annual-bar hidden"></div>
@@ -754,10 +784,12 @@
   const LIFF_ID = '2011658008-eoYGzl6C';
   const GAS_URL = 'https://script.google.com/macros/s/AKfycbxdem58PUDHtyIS7nmVhKTJsdCE9Kb4UxQ6FxzLMGAcoMau3kjG8P3RRiJDb3Ti01uIgQ/exec';
   const NO_REASON_TYPES = ['特休假', '補休', '喪假', '婚假', '國定假日'];
+  const CACHE_PREFIX = 'wugu_leave_cache_v1_';
 
   let currentUid = '';
   let currentTab = 'apply';
   let currentHrTab = 'special';
+  let loadSeq = 0; // 避免快速切換月份時舊請求覆蓋新畫面
   let state = {
     year: new Date().getFullYear(),
     month: new Date().getMonth() + 1,
@@ -792,11 +824,53 @@
       }
       const profile = await liff.getProfile();
       currentUid = profile.userId;
-      await loadInitData();
+      await loadInitData(false);
     } catch (err) {
       Swal.fire('初始化失敗', String(err), 'error');
     }
   };
+
+  function getCacheKey(year = state.year, month = state.month, targetName = state.targetName) {
+    return `${CACHE_PREFIX}${currentUid}_${year}_${month}_${targetName || 'SELF'}`;
+  }
+
+  function readCache(key) {
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) return null;
+      return JSON.parse(raw);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function writeCache(key, data) {
+    try {
+      const timeStr = new Date().toLocaleTimeString('zh-TW', {
+        hour12: false,
+        hour: '2-digit',
+        minute: '2-digit'
+      });
+      localStorage.setItem(key, JSON.stringify({ time: timeStr, ts: Date.now(), data }));
+      return timeStr;
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function setSyncStatus(text, isBusy = false) {
+    const el = document.getElementById('syncStatusText');
+    if (el) el.textContent = text;
+    const btn = document.getElementById('refreshBtn');
+    if (btn) {
+      btn.disabled = isBusy;
+      btn.textContent = isBusy ? '同步中…' : '🔄 更新';
+    }
+  }
+
+  async function manualRefresh() {
+    await loadInitData(true);
+  }
 
   function escapeHtml(val) {
     return String(val == null ? '' : val)
@@ -855,27 +929,7 @@
     document.getElementById('bindRoleTitleGroup').classList.toggle('hidden', isAdmin);
   }
 
-  async function loadInitData() {
-    document.getElementById('loadingView').classList.remove('hidden');
-    const data = await callGas({
-      action: 'getInitData',
-      uid: currentUid,
-      year: state.year,
-      month: state.month,
-      targetName: state.targetName
-    });
-    document.getElementById('loadingView').classList.add('hidden');
-
-    if (data.status === 'unregistered') {
-      document.getElementById('bindView').classList.remove('hidden');
-      document.getElementById('mainView').classList.add('hidden');
-      return;
-    }
-    if (data.status !== 'success') {
-      Swal.fire('載入失敗', data.message || '未知錯誤', 'error');
-      return;
-    }
-
+  function applyInitData(data) {
     document.getElementById('bindView').classList.add('hidden');
     document.getElementById('mainView').classList.remove('hidden');
 
@@ -983,6 +1037,78 @@
     }
   }
 
+  // SWR：先讀快取秒開畫面，再於背景抓最新資料覆蓋
+  async function loadInitData(forceRefresh = false) {
+    const seq = ++loadSeq;
+    const reqYear = state.year;
+    const reqMonth = state.month;
+    const reqTarget = state.targetName;
+    const cacheKey = getCacheKey(reqYear, reqMonth, reqTarget);
+    const cached = !forceRefresh ? readCache(cacheKey) : null;
+
+    if (cached && cached.data && cached.data.status === 'success') {
+      document.getElementById('loadingView').classList.add('hidden');
+      applyInitData(cached.data);
+      setSyncStatus(`顯示快取（${cached.time}），背景同步最新資料中…`, true);
+    } else {
+      if (!forceRefresh) {
+        document.getElementById('loadingView').classList.remove('hidden');
+      }
+      setSyncStatus('正在同步最新資料…', true);
+    }
+
+    try {
+      const data = await callGas({
+        action: 'getInitData',
+        uid: currentUid,
+        year: reqYear,
+        month: reqMonth,
+        targetName: reqTarget
+      });
+
+      // 若中途已切換月份或對象，丟棄過期回應
+      if (seq !== loadSeq) return;
+
+      document.getElementById('loadingView').classList.add('hidden');
+
+      if (data.status === 'unregistered') {
+        document.getElementById('bindView').classList.remove('hidden');
+        document.getElementById('mainView').classList.add('hidden');
+        return;
+      }
+      if (data.status !== 'success') {
+        if (!cached) {
+          Swal.fire('載入失敗', data.message || '未知錯誤', 'error');
+        }
+        setSyncStatus('同步失敗，請稍後按「更新」重試', false);
+        return;
+      }
+
+      const timeStr = writeCache(cacheKey, data);
+      applyInitData(data);
+      setSyncStatus(timeStr ? `已同步最新資料（${timeStr}）` : '已同步最新資料', false);
+      if (forceRefresh) {
+        Swal.fire({
+          toast: true,
+          position: 'top-end',
+          icon: 'success',
+          title: '已更新至最新資料',
+          showConfirmButton: false,
+          timer: 1500
+        });
+      }
+    } catch (err) {
+      if (seq !== loadSeq) return;
+      document.getElementById('loadingView').classList.add('hidden');
+      if (cached && cached.data) {
+        setSyncStatus(`網路不穩，目前顯示快取（${cached.time}）`, false);
+      } else {
+        Swal.fire('連線失敗', String(err), 'error');
+        setSyncStatus('連線失敗，請按「更新」重試', false);
+      }
+    }
+  }
+
   function switchHrTab(tab) {
     currentHrTab = tab;
     document.getElementById('reviewSection').classList.toggle('hidden', tab !== 'special');
@@ -1053,7 +1179,7 @@
       return;
     }
 
-    listEl.innerHTML = members.map((m, idx) => {
+    listEl.innerHTML = members.map((m) => {
       const disabled = Boolean(m.existingStatus);
       const checked = !disabled && state.batchSelected.has(m.name);
       const empBadge = m.empId ? `<span style="color:#666; font-size:13px;">${escapeHtml(m.empId)}</span>` : '';
@@ -1170,7 +1296,7 @@
         </div>`,
         confirmButtonText: '我知道了'
       });
-      await loadInitData();
+      await loadInitData(true);
     } else {
       Swal.fire('批次登記失敗', res.message || '發生錯誤', 'error');
     }
@@ -1226,7 +1352,7 @@
     });
     if (res.status === 'success') {
       await Swal.fire('綁定成功', res.message || '歡迎使用電子化請假系統', 'success');
-      await loadInitData();
+      await loadInitData(true);
     } else {
       Swal.fire('綁定失敗', res.message, 'error');
     }
@@ -1236,13 +1362,13 @@
     state.targetName = document.getElementById('proxySelect').value;
     state.selectedDates = [];
     currentTab = 'apply';
-    loadInitData();
+    loadInitData(false);
   }
 
   function exitProxyMode() {
     state.targetName = '';
     state.selectedDates = [];
-    loadInitData();
+    loadInitData(false);
   }
 
   function getTodayZero() {
@@ -1274,7 +1400,7 @@
 
     state.year = nextYear;
     state.month = nextMonth;
-    loadInitData();
+    loadInitData(false);
   }
 
   function getDateStatus(dateStr) {
@@ -1746,7 +1872,7 @@
     document.getElementById('abroadPlaceInput').value = '';
     document.getElementById('abroadPlaceGroup').classList.add('hidden');
     onDateOrPeriodChange();
-    await loadInitData();
+    await loadInitData(true);
   }
 
   function showCancelExpiredAlert(dateStr) {
@@ -1908,7 +2034,7 @@
     });
     if (res.status === 'success') {
       await Swal.fire('派班完成', res.message, 'success');
-      await loadInitData();
+      await loadInitData(true);
     } else {
       Swal.fire('派班失敗', res.message || '發生錯誤', 'error');
     }
@@ -1932,7 +2058,7 @@
     const res = await callGas({ action: 'reviewSpecial', uid: currentUid, rowIndex, applyTime, name, date, stage, decision });
     if (res.status === 'success') {
       await Swal.fire('處理完成', res.message, 'success');
-      await loadInitData();
+      await loadInitData(true);
     } else {
       Swal.fire('處理失敗', res.message, 'error');
     }
@@ -1953,7 +2079,7 @@
     const res = await callGas({ action: 'cancelLeave', uid: currentUid, rowIndex, applyTime, name, date });
     if (res.status === 'success') {
       await Swal.fire('銷假完成', res.message, 'success');
-      await loadInitData();
+      await loadInitData(true);
     } else {
       Swal.fire('銷假失敗', res.message, 'error');
     }
