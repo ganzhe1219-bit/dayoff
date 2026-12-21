@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>五股區清潔隊｜人事管理後台</title>
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --card: #ffffff;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --primary: #1a56db;
+      --danger: #dc2626;
+      --danger-bg: #fee2e2;
+      --warn: #d97706;
+      --warn-bg: #fef3c7;
+      --ok: #059669;
+      --ok-bg: #d1fae5;
+      --border: #e5e7eb;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: "Microsoft JhengHei", system-ui, sans-serif; background: var(--bg); color: var(--text); }
+    header { background: #1e3a5f; color: #fff; padding: 14px 20px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+    header h1 { margin: 0; font-size: 18px; }
+    header .actions { display: flex; gap: 8px; align-items: center; font-size: 13px; }
+    .btn { border: none; border-radius: 6px; padding: 7px 12px; cursor: pointer; font-weight: bold; font-size: 13px; }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-light { background: #fff; color: #1e3a5f; }
+    .btn-ok { background: var(--ok); color: #fff; }
+    .btn-danger { background: var(--danger); color: #fff; }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    main { max-width: 1200px; margin: 18px auto; padding: 0 16px 40px; }
+
+    /* KPI Cards */
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 18px; }
+    .kpi-card { background: var(--card); border-radius: 10px; padding: 14px 16px; border: 2px solid transparent; box-shadow: 0 1px 3px rgba(0,0,0,0.06); cursor: pointer; transition: 0.15s; }
+    .kpi-card:hover { transform: translateY(-1px); }
+    .kpi-card.active { border-color: var(--primary); }
+    .kpi-card.danger .kpi-val { color: var(--danger); }
+    .kpi-card.warn .kpi-val { color: var(--warn); }
+    .kpi-title { font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+    .kpi-val { font-size: 28px; font-weight: 800; }
+
+    /* Tabs / Panel */
+    .panel { background: var(--card); border-radius: 10px; box-shadow: 0 1px 3px rgba(0,0,0,0.06); overflow: hidden; }
+    .panel-head { padding: 12px 16px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+    .panel-head h2 { margin: 0; font-size: 16px; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 10px 12px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
+    th { background: #f9fafb; color: #374151; font-weight: 700; }
+    tr.row-danger { background: var(--danger-bg); color: #7f1d1d; }
+    tr.row-warn { background: var(--warn-bg); }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: bold; }
+    .badge-red { background: var(--danger-bg); color: var(--danger); }
+    .badge-green { background: var(--ok-bg); color: var(--ok); }
+    .badge-amber { background: var(--warn-bg); color: var(--warn); }
+    .empty { padding: 28px; text-align: center; color: var(--muted); }
+    .chk-label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; font-weight: bold; }
+    .chk-label input { width: 16px; height: 16px; cursor: pointer; }
+    select, input[type="text"], input[type="date"] { padding: 6px 8px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 13px; }
+    #toast { position: fixed; bottom: 20px; right: 20px; background: #1f2937; color: #fff; padding: 10px 16px; border-radius: 8px; font-size: 13px; display: none; z-index: 99; }
+    .form-grid { padding: 16px; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>🧹 五股區清潔隊｜人事管理儀表板</h1>
+    <div class="actions">
+      <span id="userLabel">載入中...</span>
+      <button class="btn btn-light" onclick="loadDashboard()">🔄 重新整理</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- KPI 卡片區（點選卡片直接切換下方清單） -->
+    <div class="kpi-grid">
+      <div class="kpi-card danger" id="card-cancel" onclick="switchTab('cancel')">
+        <div class="kpi-title">🚨 已銷假但已排代班</div>
+        <div class="kpi-val" id="kpi-cancel">-</div>
+      </div>
+      <div class="kpi-card active" id="card-paper" onclick="switchTab('paper')">
+        <div class="kpi-title">📄 待補紙本（假卡/加班單）</div>
+        <div class="kpi-val" id="kpi-paper">-</div>
+      </div>
+      <div class="kpi-card warn" id="card-sub" onclick="switchTab('sub')">
+        <div class="kpi-title">👥 待排代班 / 衝突</div>
+        <div class="kpi-val" id="kpi-sub">-</div>
+      </div>
+      <div class="kpi-card" id="card-missed" onclick="switchTab('missed')">
+        <div class="kpi-title">⏰ 快速登記</div>
+        <div class="kpi-val" style="font-size:18px; line-height:36px;">漏打卡扣 1 小時</div>
+      </div>
+    </div>
+
+    <!-- 明細與作業區 -->
+    <div class="panel">
+      <div class="panel-head">
+        <h2 id="panelTitle">📄 待補紙本（假卡 / 加班單）明細</h2>
+        <span id="panelHint" style="font-size:12px;color:#6b7280;">勾選後立即寫回試算表 Q / S 欄</span>
+      </div>
+      <div id="panelBody">
+        <div class="empty">資料載入中，請稍候...</div>
+      </div>
+    </div>
+  </main>
+
+  <div id="toast"></div>
+
+  <script>
+    // ★ 請替換成你目前的 GAS 部署網址（結尾 /exec）
+    const GAS_URL = 'https://script.google.com/macros/s/AKfycbxdem58PUDHtyIS7nmVhKTJsdCE9Kb4UxQ6FxzLMGAcoMau3kjG8P3RRiJDb3Ti01uIgQ/exec';
+    const urlParams = new URLSearchParams(window.location.search);
+    const UID = urlParams.get('uid') || localStorage.getItem('admin_uid') || '';
+
+    let state = {
+      tab: 'paper',
+      cancelConflicts: [],
+      pendingSubs: [],
+      pendingPapers: [],
+      memberOptions: []
+    };
+
+    async function callApi(payload) {
+      const res = await fetch(GAS_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ ...payload, uid: UID })
+      });
+      return res.json();
+    }
+
+    function toast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.style.display = 'block';
+      setTimeout(() => { el.style.display = 'none'; }, 3000);
+    }
+
+    async function loadDashboard() {
+      if (!UID) {
+        document.getElementById('userLabel').textContent = '未帶入 UID';
+        document.getElementById('panelBody').innerHTML =
+          '<div class="empty">請在網址後方加上 <b>?uid=你的LINE_UID</b> 進行驗證（或從 LIFF 入口開啟）。</div>';
+        return;
+      }
+      localStorage.setItem('admin_uid', UID);
+      try {
+        const data = await callApi({ action: 'getAdminDashboard' });
+        if (data.status !== 'success') {
+          document.getElementById('panelBody').innerHTML = `<div class="empty">❌ ${data.message}</div>`;
+          return;
+        }
+        state.cancelConflicts = data.cancelConflicts || [];
+        state.pendingSubs = data.pendingSubs || [];
+        state.pendingPapers = data.pendingPapers || [];
+        state.memberOptions = data.memberOptions || [];
+
+        document.getElementById('userLabel').textContent = `${data.user.name}（${data.user.role}）`;
+        document.getElementById('kpi-cancel').textContent = `${data.kpi.cancelConflicts} 筆`;
+        document.getElementById('kpi-paper').textContent = `${data.kpi.pendingPapers} 筆`;
+        document.getElementById('kpi-sub').textContent = `${data.kpi.pendingSubs} 筆`;
+        renderTab();
+      } catch (err) {
+        document.getElementById('panelBody').innerHTML = `<div class="empty">❌ 連線失敗：${err.message}</div>`;
+      }
+    }
+
+    function switchTab(tab) {
+      state.tab = tab;
+      document.querySelectorAll('.kpi-card').forEach(c => c.classList.remove('active'));
+      document.getElementById('card-' + tab).classList.add('active');
+      renderTab();
+    }
+
+    function renderTab() {
+      const title = document.getElementById('panelTitle');
+      const hint = document.getElementById('panelHint');
+      const body = document.getElementById('panelBody');
+
+      if (state.tab === 'cancel') {
+        title.textContent = '🚨 已銷假但已排代班（紅燈警示）';
+        hint.textContent = '請立即確認並通知代班人員取消出勤';
+        if (!state.cancelConflicts.length) {
+          body.innerHTML = '<div class="empty">✅ 目前沒有「已銷假但已排代班」的異常紀錄。</div>';
+          return;
+        }
+        body.innerHTML = `<div class="table-wrap"><table>
+          <thead><tr><th>列號</th><th>請假日期</th><th>請假人</th><th>班別</th><th>代班人員</th><th>狀態</th></tr></thead>
+          <tbody>
+            ${state.cancelConflicts.map(r => `<tr class="row-danger">
+              <td>${r.rowIndex}</td><td>${r.date}</td><td><b>${r.name}</b></td><td>${r.shift}</td>
+              <td><span class="badge badge-red">${r.substitute}</span></td><td>${r.status}</td>
+            </tr>`).join('')}
+          </tbody>
+        </table></div>`;
+        return;
+      }
+
+      if (state.tab === 'paper') {
+        title.textContent = '📄 待補紙本（假卡 / 加班單）明細';
+        hint.textContent = '勾選後立即寫回試算表 Q / S 欄';
+        if (!state.pendingPapers.length) {
+          body.innerHTML = '<div class="empty">✅ 目前所有已准假紙本皆已完成！</div>';
+          return;
+        }
+        body.innerHTML = `<div class="table-wrap"><table>
+          <thead><tr><th>列號</th><th>日期</th><th>姓名</th><th>班別</th><th>時段</th><th>假別</th><th>代班人員</th><th>已寫假卡</th><th>需加班單</th><th>已寫加班單</th></tr></thead>
+          <tbody>
+            ${state.pendingPapers.map(r => `<tr class="${(r.needOT && (r.cardDone !== r.otDone)) ? 'row-warn' : ''}">
+              <td>${r.rowIndex}</td><td>${r.date}</td><td><b>${r.name}</b></td><td>${r.shift}</td>
+              <td>${r.period}</td><td>${r.leaveType}</td><td>${r.substitute || '-'}</td>
+              <td><label class="chk-label"><input type="checkbox" ${r.cardDone ? 'checked' : ''} onchange="togglePaper(${r.rowIndex},'card',this.checked)"> ${r.cardDone ? '已寫' : '未寫'}</label></td>
+              <td>${r.needOT ? '<span class="badge badge-amber">是</span>' : '否'}</td>
+              <td>${r.needOT ? `<label class="chk-label"><input type="checkbox" ${r.otDone ? 'checked' : ''} onchange="togglePaper(${r.rowIndex},'ot',this.checked)"> ${r.otDone ? '已寫' : '未寫'}</label>` : '<span style="color:#9ca3af">免填</span>'}</td>
+            </tr>`).join('')}
+          </tbody>
+        </table></div>`;
+        return;
+      }
+
+      if (state.tab === 'sub') {
+        title.textContent = '👥 待排代班 / 代班衝突清單';
+        hint.textContent = '直接選擇代班人員並按「指派」即可核准';
+        if (!state.pendingSubs.length) {
+          body.innerHTML = '<div class="empty">✅ 目前沒有待排代班的案件。</div>';
+          return;
+        }
+        const opts = '<option value="">選擇代班人...</option><option value="無">無（免代班）</option>' +
+          state.memberOptions.map(m => `<option value="${m.name}">${m.shift}｜${m.name}</option>`).join('');
+        body.innerHTML = `<div class="table-wrap"><table>
+          <thead><tr><th>列號</th><th>日期</th><th>姓名</th><th>班別</th><th>時段</th><th>假別</th><th>派定代班人員</th></tr></thead>
+          <tbody>
+            ${state.pendingSubs.map(r => `<tr>
+              <td>${r.rowIndex}</td><td>${r.date}</td><td><b>${r.name}</b></td><td>${r.shift}</td>
+              <td>${r.period}</td><td>${r.leaveType}</td>
+              <td style="display:flex;gap:6px;align-items:center;">
+                <select id="sub-${r.rowIndex}">${opts}</select>
+                <button class="btn btn-ok" onclick="assignSub(${r.rowIndex}, '${r.applyTime}', '${r.name}', '${r.date}')">指派</button>
+              </td>
+            </tr>`).join('')}
+          </tbody>
+        </table></div>`;
+        return;
+      }
+
+      if (state.tab === 'missed') {
+        title.textContent = '⏰ 登記漏打卡扣 1 小時';
+        hint.textContent = '不佔用當日請假配額、免排代班、自動補核取方塊';
+        const today = new Date().toISOString().slice(0, 10);
+        const mOpts = state.memberOptions.map(m => `<option value="${m.name}">${m.shift}｜${m.name}</option>`).join('');
+        body.innerHTML = `
+          <div class="form-grid">
+            <div><label>隊員姓名</label><br><select id="mName" style="width:100%">${mOpts}</select></div>
+            <div><label>漏打卡日期</label><br><input type="date" id="mDate" value="${today}" style="width:100%"></div>
+            <div><label>扣除假別</label><br>
+              <select id="mType" style="width:100%">
+                <option value="特休假">特休假（扣 0.125 天）</option>
+                <option value="事假">事假（僅留紀錄）</option>
+              </select>
+            </div>
+            <div><label>事由備註</label><br><input type="text" id="mReason" value="漏打卡扣1小時" style="width:100%"></div>
+          </div>
+          <div style="padding:0 16px 16px;">
+            <button class="btn btn-primary" onclick="submitMissed()">送出登記（免代班／已准假）</button>
+          </div>
+        `;
+      }
+    }
+
+    async function togglePaper(rowIndex, field, value) {
+      toast('更新中...');
+      const res = await callApi({ action: 'togglePaperCheck', rowIndex, field, value });
+      if (res.status === 'success') {
+        toast('✅ 已同步寫入試算表');
+        loadDashboard();
+      } else {
+        toast('❌ ' + res.message);
+      }
+    }
+
+    async function assignSub(rowIndex, applyTime, name, date) {
+      const sub = document.getElementById('sub-' + rowIndex).value;
+      if (!sub) return toast('請先選擇代班人員');
+      toast('派班中...');
+      const res = await callApi({ action: 'assignSubstitute', rowIndex, applyTime, name, date, substitute: sub });
+      if (res.status === 'success') {
+        toast('✅ ' + res.message);
+        loadDashboard();
+      } else {
+        toast('❌ ' + res.message);
+      }
+    }
+
+    async function submitMissed() {
+      const payload = {
+        action: 'adminMissedPunch',
+        name: document.getElementById('mName').value,
+        date: document.getElementById('mDate').value,
+        leaveType: document.getElementById('mType').value,
+        reason: document.getElementById('mReason').value
+      };
+      toast('登記中...');
+      const res = await callApi(payload);
+      if (res.status === 'success') {
+        toast('✅ ' + res.message);
+        loadDashboard();
+      } else {
+        toast('❌ ' + res.message);
+      }
+    }
+
+    loadDashboard();
+  </script>
+</body>
+</html>
