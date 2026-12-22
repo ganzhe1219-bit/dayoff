@@ -170,7 +170,7 @@
       white-space: nowrap;
     }
     #hrTabs .tab-btn {
-      font-size: 13px;
+      font-size: 12px;
       padding: 10px 4px;
     }
     .tab-btn.active { background: var(--primary); color: #fff; }
@@ -198,7 +198,7 @@
       color: #aaa;
       cursor: not-allowed;
     }
-    #calTitle { font-size: 18px; white-space: nowrap; }
+    #calTitle, #ovCalTitle { font-size: 18px; white-space: nowrap; }
     .cal-notice {
       font-size: 14px;
       color: #555;
@@ -583,6 +583,7 @@
         <option value="夜間清運班">夜間清運班</option>
         <option value="廚餘班">廚餘班</option>
         <option value="大夜班">大夜班</option>
+        <option value="班長">班長</option>
         <option value="人事">人事</option>
         <option value="領班">領班</option>
       </select>
@@ -631,17 +632,25 @@
       </div>
     </div>
 
-    <!-- 隊員分頁按鈕 -->
+    <!-- 隊員／班長分頁按鈕 -->
     <div id="memberTabs" class="tabs hidden">
       <button class="tab-btn active" id="tabApplyBtn" onclick="switchTab('apply')">📅 我要請假</button>
       <button class="tab-btn" id="tabHistoryBtn" onclick="switchTab('history')">📋 我的假單</button>
+      <button class="tab-btn hidden" id="tabOverviewBtn" onclick="switchTab('overview')">👥 全班別</button>
+    </div>
+
+    <!-- 領班專屬分頁按鈕 -->
+    <div id="foremanTabs" class="tabs hidden">
+      <button class="tab-btn active" id="fmTabReviewBtn" onclick="switchForemanTab('review')">📝 待核章</button>
+      <button class="tab-btn" id="fmTabOverviewBtn" onclick="switchForemanTab('overview')">👥 全班別總覽</button>
     </div>
 
     <!-- 人事專屬看板分頁按鈕 -->
     <div id="hrTabs" class="tabs hidden">
-      <button class="tab-btn active" id="hrTabSpecialBtn" onclick="switchHrTab('special')">📝 特例簽核</button>
-      <button class="tab-btn" id="hrTabSubBtn" onclick="switchHrTab('sub')">🔄 待排代班</button>
-      <button class="tab-btn" id="hrTabHolidayBtn" onclick="switchHrTab('holiday')">🏖️ 國假批次</button>
+      <button class="tab-btn active" id="hrTabSpecialBtn" onclick="switchHrTab('special')">📝 特例</button>
+      <button class="tab-btn" id="hrTabSubBtn" onclick="switchHrTab('sub')">🔄 代班</button>
+      <button class="tab-btn" id="hrTabHolidayBtn" onclick="switchHrTab('holiday')">🏖️ 國假</button>
+      <button class="tab-btn" id="hrTabOverviewBtn" onclick="switchHrTab('overview')">👥 全班別</button>
     </div>
 
     <!-- 隊員分頁 1：行事曆訂位 + 假單填寫 -->
@@ -672,7 +681,6 @@
       <div class="card">
         <h2 id="formSectionTitle">填寫假單明細</h2>
 
-        <!-- 國定假日不出勤模式提示框 -->
         <div id="holidayBanner" class="alert-box alert-holiday hidden">
           <div style="font-weight:bold; font-size:16px; margin-bottom:4px;">🏖️ 國定假日不出勤登記</div>
           <div id="holidayBannerDetail"></div>
@@ -737,6 +745,21 @@
       <div id="myLeavesList"></div>
     </div>
 
+    <!-- 共用：全班別請假月曆總覽（班長／領班／人事） -->
+    <div id="overviewSection" class="card hidden">
+      <div class="cal-header">
+        <button onclick="changeMonth(-1)">◀ 上個月</button>
+        <strong id="ovCalTitle"></strong>
+        <button onclick="changeMonth(1)">下個月 ▶</button>
+      </div>
+      <div class="cal-notice">點選任一日期可查看當日所有班別請假明細（已隱藏事由與出國資訊）</div>
+      <div class="cal-grid">
+        <div class="cal-dow">日</div><div class="cal-dow">一</div><div class="cal-dow">二</div>
+        <div class="cal-dow">三</div><div class="cal-dow">四</div><div class="cal-dow">五</div><div class="cal-dow">六</div>
+      </div>
+      <div id="ovCalGrid" class="cal-grid"></div>
+    </div>
+
     <!-- 管理簽核區塊（人事看板分頁 1／領班專屬畫面） -->
     <div id="reviewSection" class="card hidden">
       <h2 id="reviewTitle">待處理特例／臨時請假申請</h2>
@@ -784,18 +807,22 @@
   const LIFF_ID = '2011658008-eoYGzl6C';
   const GAS_URL = 'https://script.google.com/macros/s/AKfycbxdem58PUDHtyIS7nmVhKTJsdCE9Kb4UxQ6FxzLMGAcoMau3kjG8P3RRiJDb3Ti01uIgQ/exec';
   const NO_REASON_TYPES = ['特休假', '補休', '喪假', '婚假', '國定假日'];
-  const CACHE_PREFIX = 'wugu_leave_cache_v1_';
+  const CACHE_PREFIX = 'wugu_leave_cache_v2_';
 
   let currentUid = '';
   let currentTab = 'apply';
   let currentHrTab = 'special';
-  let loadSeq = 0; // 避免快速切換月份時舊請求覆蓋新畫面
+  let currentForemanTab = 'review';
+  let loadSeq = 0;
   let state = {
     year: new Date().getFullYear(),
     month: new Date().getMonth() + 1,
     targetName: '',
     isHR: false,
     isForeman: false,
+    isLeader: false,
+    canViewAllShifts: false,
+    allShiftsCalendar: {},
     isActingAsMember: false,
     user: null,
     activeUser: null,
@@ -937,6 +964,9 @@
     state.activeUser = data.activeUser;
     state.isHR = data.isHR;
     state.isForeman = data.isForeman;
+    state.isLeader = Boolean(data.isLeader);
+    state.canViewAllShifts = Boolean(data.canViewAllShifts);
+    state.allShiftsCalendar = data.allShiftsCalendar || {};
     state.isActingAsMember = data.isActingAsMember;
     state.proxyList = data.proxyList || [];
     state.annualLeave = data.annualLeave || { total: 0, used: 0, remaining: 0 };
@@ -997,7 +1027,9 @@
     document.getElementById('annualLeaveBar').classList.toggle('hidden', !showMemberUI);
     document.getElementById('compLeaveBar').classList.toggle('hidden', !showMemberUI);
     document.getElementById('memberTabs').classList.toggle('hidden', !showMemberUI);
+    document.getElementById('tabOverviewBtn').classList.toggle('hidden', !state.isLeader || state.isActingAsMember);
     document.getElementById('hrTabs').classList.toggle('hidden', !showHrBoard);
+    document.getElementById('foremanTabs').classList.toggle('hidden', !showForemanBoard);
 
     if (showMemberUI) {
       document.getElementById('reviewSection').classList.add('hidden');
@@ -1009,35 +1041,38 @@
         `<span class="nowrap" style="font-weight:normal; font-size:14px;">（總計 ${al.total} 天／已請 ${al.used} 天）</span>`;
       renderPeriodOptions();
       renderCompLeaveBar();
-      switchTab(currentTab);
       renderCalendar();
       renderSelectedChips();
       onDateOrPeriodChange();
       renderMyLeaves();
+      if (state.isLeader) renderOverviewCalendar();
+      switchTab(currentTab);
     } else if (showHrBoard) {
       document.getElementById('applySection').classList.add('hidden');
       document.getElementById('historySection').classList.add('hidden');
-      document.getElementById('hrTabSpecialBtn').textContent = `📝 特例簽核 (${state.specialLeaves.length})`;
-      document.getElementById('hrTabSubBtn').textContent = `🔄 待排代班 (${state.pendingSubstitutes.length})`;
-      document.getElementById('hrTabHolidayBtn').textContent = `🏖️ 國假批次`;
+      document.getElementById('hrTabSpecialBtn').textContent = `📝 特例 (${state.specialLeaves.length})`;
+      document.getElementById('hrTabSubBtn').textContent = `🔄 代班 (${state.pendingSubstitutes.length})`;
+      document.getElementById('hrTabHolidayBtn').textContent = `🏖️ 國假`;
+      document.getElementById('hrTabOverviewBtn').textContent = `👥 全班別`;
       document.getElementById('reviewTitle').textContent = `待處理特例／臨時請假申請（共 ${state.specialLeaves.length} 筆）`;
       document.getElementById('subTitle').textContent = `待排代班與衝突案件（共 ${state.pendingSubstitutes.length} 筆）`;
       renderSpecialLeaves();
       renderPendingSubstitutes();
       populateBatchSelectors();
+      renderOverviewCalendar();
       switchHrTab(currentHrTab);
     } else if (showForemanBoard) {
       document.getElementById('applySection').classList.add('hidden');
       document.getElementById('historySection').classList.add('hidden');
       document.getElementById('substituteSection').classList.add('hidden');
       document.getElementById('holidayBatchSection').classList.add('hidden');
-      document.getElementById('reviewSection').classList.remove('hidden');
       document.getElementById('reviewTitle').textContent = `待領班核章申請（共 ${state.specialLeaves.length} 筆）`;
       renderSpecialLeaves();
+      renderOverviewCalendar();
+      switchForemanTab(currentForemanTab);
     }
   }
 
-  // SWR：先讀快取秒開畫面，再於背景抓最新資料覆蓋
   async function loadInitData(forceRefresh = false) {
     const seq = ++loadSeq;
     const reqYear = state.year;
@@ -1066,7 +1101,6 @@
         targetName: reqTarget
       });
 
-      // 若中途已切換月份或對象，丟棄過期回應
       if (seq !== loadSeq) return;
 
       document.getElementById('loadingView').classList.add('hidden');
@@ -1109,17 +1143,91 @@
     }
   }
 
+  function switchTab(tab) {
+    currentTab = tab;
+    document.getElementById('applySection').classList.toggle('hidden', tab !== 'apply');
+    document.getElementById('historySection').classList.toggle('hidden', tab !== 'history');
+    document.getElementById('overviewSection').classList.toggle('hidden', tab !== 'overview');
+    document.getElementById('tabApplyBtn').classList.toggle('active', tab === 'apply');
+    document.getElementById('tabHistoryBtn').classList.toggle('active', tab === 'history');
+    document.getElementById('tabOverviewBtn').classList.toggle('active', tab === 'overview');
+    if (tab === 'overview') renderOverviewCalendar();
+  }
+
   function switchHrTab(tab) {
     currentHrTab = tab;
     document.getElementById('reviewSection').classList.toggle('hidden', tab !== 'special');
     document.getElementById('substituteSection').classList.toggle('hidden', tab !== 'sub');
     document.getElementById('holidayBatchSection').classList.toggle('hidden', tab !== 'holiday');
+    document.getElementById('overviewSection').classList.toggle('hidden', tab !== 'overview');
     document.getElementById('hrTabSpecialBtn').classList.toggle('active', tab === 'special');
     document.getElementById('hrTabSubBtn').classList.toggle('active', tab === 'sub');
     document.getElementById('hrTabHolidayBtn').classList.toggle('active', tab === 'holiday');
-    if (tab === 'holiday') {
-      loadHolidayBatchStatus();
+    document.getElementById('hrTabOverviewBtn').classList.toggle('active', tab === 'overview');
+    if (tab === 'holiday') loadHolidayBatchStatus();
+    if (tab === 'overview') renderOverviewCalendar();
+  }
+
+  function switchForemanTab(tab) {
+    currentForemanTab = tab;
+    document.getElementById('reviewSection').classList.toggle('hidden', tab !== 'review');
+    document.getElementById('overviewSection').classList.toggle('hidden', tab !== 'overview');
+    document.getElementById('fmTabReviewBtn').classList.toggle('active', tab === 'review');
+    document.getElementById('fmTabOverviewBtn').classList.toggle('active', tab === 'overview');
+    if (tab === 'overview') renderOverviewCalendar();
+  }
+
+  function renderOverviewCalendar() {
+    document.getElementById('ovCalTitle').textContent = `${state.year} 年 ${state.month} 月`;
+    const grid = document.getElementById('ovCalGrid');
+    grid.innerHTML = '';
+
+    const firstDow = new Date(state.year, state.month - 1, 1).getDay();
+    const daysInMonth = new Date(state.year, state.month, 0).getDate();
+
+    for (let i = 0; i < firstDow; i++) {
+      const div = document.createElement('div');
+      div.className = 'cal-day empty';
+      grid.appendChild(div);
     }
+
+    for (let d = 1; d <= daysInMonth; d++) {
+      const dateStr = `${state.year}/${String(state.month).padStart(2,'0')}/${String(d).padStart(2,'0')}`;
+      const list = state.allShiftsCalendar[dateStr] || [];
+      const count = list.length;
+
+      const cell = document.createElement('div');
+      cell.className = 'cal-day ' + (count > 0 ? 'my-approved' : '');
+      const holidayTag = state.holidays[dateStr] ? `<span class="q-holiday">國假</span><br>` : '';
+      const countTag = count > 0
+        ? `<span class="q-approved">${count} 人</span>`
+        : `<span class="q-muted">-</span>`;
+
+      cell.innerHTML = `<div class="day-num">${d}</div><div class="day-tag">${holidayTag}${countTag}</div>`;
+      cell.onclick = () => showAllShiftsDetail(dateStr, list);
+      grid.appendChild(cell);
+    }
+  }
+
+  function showAllShiftsDetail(dateStr, list) {
+    if (!list || list.length === 0) {
+      Swal.fire({ icon: 'info', title: `${dateStr} 請假狀況`, text: '當日無請假紀錄', confirmButtonText: '我知道了' });
+      return;
+    }
+    const html = list.map(item => `
+      <div style="text-align:left; background:#f8f9fa; border-radius:8px; padding:10px 12px; margin-bottom:8px; font-size:14px; line-height:1.6;">
+        <div><strong>${escapeHtml(item.name)}</strong>（${escapeHtml(item.shift)}・${escapeHtml(item.roleTitle)}）</div>
+        <div>時段／假別：${escapeHtml(item.period)}｜${escapeHtml(item.leaveType)}</div>
+        <div>代班人員：${escapeHtml(item.substitute || '無')}</div>
+        <div>審核狀態：<span style="font-weight:bold; color:${item.status === '已准假' ? '#0d47a1' : '#ef6c00'};">${escapeHtml(item.status)}</span></div>
+      </div>
+    `).join('');
+
+    Swal.fire({
+      title: `${dateStr} 全班別請假明細（共 ${list.length} 人）`,
+      html: `<div style="max-height:55vh; overflow-y:auto;">${html}</div>`,
+      confirmButtonText: '關閉'
+    });
   }
 
   function populateBatchSelectors() {
@@ -1391,7 +1499,7 @@
     if (nextMonth > 12) { nextMonth = 1; nextYear++; }
     if (nextMonth < 1) { nextMonth = 12; nextYear--; }
 
-    if (!state.isHR && delta > 0) {
+    if (!state.isHR && !state.canViewAllShifts && delta > 0) {
       const maxD = getMaxAllowedDate();
       const maxVal = maxD.getFullYear() * 12 + (maxD.getMonth() + 1);
       const nextVal = nextYear * 12 + nextMonth;
@@ -2083,14 +2191,6 @@
     } else {
       Swal.fire('銷假失敗', res.message, 'error');
     }
-  }
-
-  function switchTab(tab) {
-    currentTab = tab;
-    document.getElementById('applySection').classList.toggle('hidden', tab !== 'apply');
-    document.getElementById('historySection').classList.toggle('hidden', tab !== 'history');
-    document.getElementById('tabApplyBtn').classList.toggle('active', tab === 'apply');
-    document.getElementById('tabHistoryBtn').classList.toggle('active', tab === 'history');
   }
 </script>
 </body>
