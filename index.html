@@ -274,6 +274,13 @@
     .q-holiday { color: var(--holiday); font-weight: 800; font-size: 11px; }
     .q-muted { color: #9e9e9e; font-weight: bold; font-size: 11px; }
 
+    /* 差勤查詢月曆長輩友善放大 */
+    #ovCalGrid .cal-day { min-height: 86px; padding: 6px 2px; }
+    #ovCalGrid .day-num { font-size: 18px; }
+    #ovCalGrid .q-approved { font-size: 15px; font-weight: 800; }
+    #ovCalGrid .q-holiday { font-size: 13px; }
+    #ovCalGrid .q-muted { font-size: 14px; }
+
     .legend {
       display: flex;
       gap: 6px 12px;
@@ -594,6 +601,7 @@
         <option value="">-- 請選擇職務 --</option>
         <option value="駕駛">駕駛</option>
         <option value="隨車員">隨車員</option>
+        <option value="班長">班長</option>
       </select>
     </div>
     <button class="btn-submit" onclick="submitBind()">確認註冊並綁定</button>
@@ -636,13 +644,13 @@
     <div id="memberTabs" class="tabs hidden">
       <button class="tab-btn active" id="tabApplyBtn" onclick="switchTab('apply')">📅 我要請假</button>
       <button class="tab-btn" id="tabHistoryBtn" onclick="switchTab('history')">📋 我的假單</button>
-      <button class="tab-btn hidden" id="tabOverviewBtn" onclick="switchTab('overview')">👥 全班別</button>
+      <button class="tab-btn hidden" id="tabOverviewBtn" onclick="switchTab('overview')">👥 差勤查詢</button>
     </div>
 
     <!-- 領班專屬分頁按鈕 -->
     <div id="foremanTabs" class="tabs hidden">
       <button class="tab-btn active" id="fmTabReviewBtn" onclick="switchForemanTab('review')">📝 待核章</button>
-      <button class="tab-btn" id="fmTabOverviewBtn" onclick="switchForemanTab('overview')">👥 全班別總覽</button>
+      <button class="tab-btn" id="fmTabOverviewBtn" onclick="switchForemanTab('overview')">👥 差勤查詢</button>
     </div>
 
     <!-- 人事專屬看板分頁按鈕 -->
@@ -650,7 +658,7 @@
       <button class="tab-btn active" id="hrTabSpecialBtn" onclick="switchHrTab('special')">📝 特例</button>
       <button class="tab-btn" id="hrTabSubBtn" onclick="switchHrTab('sub')">🔄 代班</button>
       <button class="tab-btn" id="hrTabHolidayBtn" onclick="switchHrTab('holiday')">🏖️ 國假</button>
-      <button class="tab-btn" id="hrTabOverviewBtn" onclick="switchHrTab('overview')">👥 全班別</button>
+      <button class="tab-btn" id="hrTabOverviewBtn" onclick="switchHrTab('overview')">👥 差勤查詢</button>
     </div>
 
     <!-- 隊員分頁 1：行事曆訂位 + 假單填寫 -->
@@ -745,17 +753,17 @@
       <div id="myLeavesList"></div>
     </div>
 
-    <!-- 共用：全班別請假月曆總覽（班長／領班／人事） -->
+    <!-- 共用：差勤查詢月曆（班長／領班／人事，長輩友善大字體） -->
     <div id="overviewSection" class="card hidden">
       <div class="cal-header">
         <button onclick="changeMonth(-1)">◀ 上個月</button>
         <strong id="ovCalTitle"></strong>
         <button onclick="changeMonth(1)">下個月 ▶</button>
       </div>
-      <div class="cal-notice">點選任一日期可查看當日所有班別請假明細（已隱藏事由與出國資訊）</div>
+      <div class="cal-notice" style="font-size:16px;">點選任一日期可查看當日請假明細（已隱藏事由與出國資訊）</div>
       <div class="cal-grid">
-        <div class="cal-dow">日</div><div class="cal-dow">一</div><div class="cal-dow">二</div>
-        <div class="cal-dow">三</div><div class="cal-dow">四</div><div class="cal-dow">五</div><div class="cal-dow">六</div>
+        <div class="cal-dow" style="font-size:16px;">日</div><div class="cal-dow" style="font-size:16px;">一</div><div class="cal-dow" style="font-size:16px;">二</div>
+        <div class="cal-dow" style="font-size:16px;">三</div><div class="cal-dow" style="font-size:16px;">四</div><div class="cal-dow" style="font-size:16px;">五</div><div class="cal-dow" style="font-size:16px;">六</div>
       </div>
       <div id="ovCalGrid" class="cal-grid"></div>
     </div>
@@ -807,7 +815,7 @@
   const LIFF_ID = '2011658008-eoYGzl6C';
   const GAS_URL = 'https://script.google.com/macros/s/AKfycbxdem58PUDHtyIS7nmVhKTJsdCE9Kb4UxQ6FxzLMGAcoMau3kjG8P3RRiJDb3Ti01uIgQ/exec';
   const NO_REASON_TYPES = ['特休假', '補休', '喪假', '婚假', '國定假日'];
-  const CACHE_PREFIX = 'wugu_leave_cache_v2_';
+  const CACHE_PREFIX = 'wugu_leave_cache_v3_';
 
   let currentUid = '';
   let currentTab = 'apply';
@@ -821,6 +829,7 @@
     isHR: false,
     isForeman: false,
     isLeader: false,
+    isQuotaExempt: false,
     canViewAllShifts: false,
     allShiftsCalendar: {},
     isActingAsMember: false,
@@ -965,6 +974,7 @@
     state.isHR = data.isHR;
     state.isForeman = data.isForeman;
     state.isLeader = Boolean(data.isLeader);
+    state.isQuotaExempt = Boolean(data.isQuotaExempt || (data.activeUser && data.activeUser.roleTitle === '班長'));
     state.canViewAllShifts = Boolean(data.canViewAllShifts);
     state.allShiftsCalendar = data.allShiftsCalendar || {};
     state.isActingAsMember = data.isActingAsMember;
@@ -1027,7 +1037,7 @@
     document.getElementById('annualLeaveBar').classList.toggle('hidden', !showMemberUI);
     document.getElementById('compLeaveBar').classList.toggle('hidden', !showMemberUI);
     document.getElementById('memberTabs').classList.toggle('hidden', !showMemberUI);
-    document.getElementById('tabOverviewBtn').classList.toggle('hidden', !state.isLeader || state.isActingAsMember);
+    document.getElementById('tabOverviewBtn').classList.toggle('hidden', !state.canViewAllShifts || state.isActingAsMember || !showMemberUI);
     document.getElementById('hrTabs').classList.toggle('hidden', !showHrBoard);
     document.getElementById('foremanTabs').classList.toggle('hidden', !showForemanBoard);
 
@@ -1045,7 +1055,7 @@
       renderSelectedChips();
       onDateOrPeriodChange();
       renderMyLeaves();
-      if (state.isLeader) renderOverviewCalendar();
+      if (state.canViewAllShifts) renderOverviewCalendar();
       switchTab(currentTab);
     } else if (showHrBoard) {
       document.getElementById('applySection').classList.add('hidden');
@@ -1053,7 +1063,7 @@
       document.getElementById('hrTabSpecialBtn').textContent = `📝 特例 (${state.specialLeaves.length})`;
       document.getElementById('hrTabSubBtn').textContent = `🔄 代班 (${state.pendingSubstitutes.length})`;
       document.getElementById('hrTabHolidayBtn').textContent = `🏖️ 國假`;
-      document.getElementById('hrTabOverviewBtn').textContent = `👥 全班別`;
+      document.getElementById('hrTabOverviewBtn').textContent = `👥 差勤查詢`;
       document.getElementById('reviewTitle').textContent = `待處理特例／臨時請假申請（共 ${state.specialLeaves.length} 筆）`;
       document.getElementById('subTitle').textContent = `待排代班與衝突案件（共 ${state.pendingSubstitutes.length} 筆）`;
       renderSpecialLeaves();
@@ -1209,24 +1219,35 @@
     }
   }
 
+  // 長輩友善大字體：差勤查詢明細彈窗
   function showAllShiftsDetail(dateStr, list) {
     if (!list || list.length === 0) {
-      Swal.fire({ icon: 'info', title: `${dateStr} 請假狀況`, text: '當日無請假紀錄', confirmButtonText: '我知道了' });
+      Swal.fire({
+        icon: 'info',
+        title: `${dateStr} 差勤查詢`,
+        html: `<div style="font-size:19px; padding:10px 0;">當日無請假紀錄</div>`,
+        confirmButtonText: '關閉',
+        confirmButtonColor: '#1b5e20'
+      });
       return;
     }
     const html = list.map(item => `
-      <div style="text-align:left; background:#f8f9fa; border-radius:8px; padding:10px 12px; margin-bottom:8px; font-size:14px; line-height:1.6;">
-        <div><strong>${escapeHtml(item.name)}</strong>（${escapeHtml(item.shift)}・${escapeHtml(item.roleTitle)}）</div>
-        <div>時段／假別：${escapeHtml(item.period)}｜${escapeHtml(item.leaveType)}</div>
-        <div>代班人員：${escapeHtml(item.substitute || '無')}</div>
-        <div>審核狀態：<span style="font-weight:bold; color:${item.status === '已准假' ? '#0d47a1' : '#ef6c00'};">${escapeHtml(item.status)}</span></div>
+      <div style="text-align:left; background:#f8f9fa; border:1px solid #d8dde2; border-radius:12px; padding:14px 16px; margin-bottom:12px; font-size:18px; line-height:1.75; color:#111;">
+        <div style="font-size:21px; margin-bottom:4px;">
+          <strong>${escapeHtml(item.name)}</strong>
+          <span style="font-size:17px; color:#444;">（${escapeHtml(item.shift)}・${escapeHtml(item.roleTitle)}）</span>
+        </div>
+        <div><strong>時段／假別：</strong>${escapeHtml(item.period)}｜${escapeHtml(item.leaveType)}</div>
+        <div><strong>代班人員：</strong>${escapeHtml(item.substitute || '無')}</div>
+        <div><strong>審核狀態：</strong><span style="font-weight:bold; color:${item.status === '已准假' ? '#0d47a1' : '#e65100'};">${escapeHtml(item.status)}</span></div>
       </div>
     `).join('');
 
     Swal.fire({
-      title: `${dateStr} 全班別請假明細（共 ${list.length} 人）`,
-      html: `<div style="max-height:55vh; overflow-y:auto;">${html}</div>`,
-      confirmButtonText: '關閉'
+      title: `${dateStr} 差勤查詢（共 ${list.length} 人）`,
+      html: `<div style="max-height:60vh; overflow-y:auto; padding-right:2px;">${html}</div>`,
+      confirmButtonText: '關閉',
+      confirmButtonColor: '#1b5e20'
     });
   }
 
@@ -1526,8 +1547,9 @@
     const isRest = (dow === 0 || dow === 3);
     const isBeyondLimit = target > maxDate;
     const isTemp = !isPast && workingDays <= 3;
-    const isFull = q.s1 <= 0 && q.s2 <= 0;
-    const isFullAllDay = (cat === 'graveyard') ? (q.s1 <= 0) : (q.s1 <= 0 || q.s2 <= 0);
+    // 職務為「班長」者不受額度限制
+    const isFull = state.isQuotaExempt ? false : (q.s1 <= 0 && q.s2 <= 0);
+    const isFullAllDay = state.isQuotaExempt ? false : ((cat === 'graveyard') ? (q.s1 <= 0) : (q.s1 <= 0 || q.s2 <= 0));
     const holidayName = state.holidays[dateStr] || '';
     const isHoliday = Boolean(holidayName);
     const subTarget = state.substituteDates[dateStr] || '';
@@ -1538,6 +1560,8 @@
   function isDateSpecialForPeriod(dateStr, period) {
     const s = getDateStatus(dateStr);
     if (s.isTemp) return true;
+    // 職務為「班長」者不受額度限制，僅判斷臨時請假
+    if (state.isQuotaExempt) return false;
     const effPeriod = s.isHoliday ? '全天' : period;
     const cat = getShiftCategory(state.activeUser.shift);
     if (cat === 'graveyard') return s.q.s1 <= 0;
@@ -1588,9 +1612,13 @@
 
     const maxD = getMaxAllowedDate();
     const noticeEl = document.getElementById('calNotice');
-    noticeEl.textContent = state.isHR
-      ? '人事模式：不限月份與休息日限制'
-      : `開放請假至 ${formatYMD(maxD)}（週三、週日為休息日；國定假日可點選登記不出勤）`;
+    if (state.isHR) {
+      noticeEl.textContent = '人事模式：不限月份與休息日限制';
+    } else if (state.isQuotaExempt) {
+      noticeEl.textContent = `班長職務不受當日請假人數上限限制（開放至 ${formatYMD(maxD)}）`;
+    } else {
+      noticeEl.textContent = `開放請假至 ${formatYMD(maxD)}（週三、週日為休息日；國定假日可點選登記不出勤）`;
+    }
 
     const nextBtn = document.getElementById('nextMonthBtn');
     const maxVal = maxD.getFullYear() * 12 + (maxD.getMonth() + 1);
@@ -1654,6 +1682,8 @@
           tagHtml = `<span class="q-holiday">國假</span><br><span class="q-zero">${state.isHR ? '已滿人事' : '已滿特例'}</span>`;
         } else if (isTemp && !state.isHR) {
           tagHtml = `<span class="q-holiday">國假</span><br><span class="q-warn">臨時特例</span>`;
+        } else if (state.isQuotaExempt) {
+          tagHtml = `<span class="q-holiday">國假</span><br><span class="q-ok">不限</span>`;
         } else {
           const remainAll = (cat === 'graveyard') ? q.s1 : Math.min(q.s1, q.s2);
           tagHtml = `<span class="q-holiday">國假</span><br><span class="q-ok">剩${remainAll}</span>`;
@@ -1676,7 +1706,9 @@
         tagHtml = `<span class="q-warn">臨時<br>特例</span>`;
       } else {
         cell.classList.add('avail');
-        if (cat === 'graveyard') {
+        if (state.isQuotaExempt) {
+          tagHtml = `<span class="q-ok">不限</span>`;
+        } else if (cat === 'graveyard') {
           tagHtml = `<span class="${q.s1 > 0 ? 'q-ok' : 'q-zero'}">剩${q.s1}</span>`;
         } else {
           const c1 = q.s1 > 0 ? 'q-ok' : 'q-zero';
