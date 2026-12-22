@@ -76,11 +76,6 @@
     }
     #displayUserName { font-size: 19px; white-space: nowrap; }
     #displayUserMeta { color: #555; font-size: 15px; white-space: nowrap; }
-    .sync-status {
-      font-size: 12px;
-      color: #666;
-      margin-top: 6px;
-    }
     .btn-refresh {
       padding: 4px 10px;
       border: 1px solid var(--border);
@@ -561,6 +556,7 @@
       gap: 4px 6px;
       align-items: center;
     }
+
     .hidden { display: none !important; }
   </style>
 </head>
@@ -568,7 +564,7 @@
 
   <!-- 載入中 -->
   <div id="loadingView" class="card" style="text-align:center; padding:44px 16px; font-size:17px;">
-    <p>系統連線與身分驗證中，請稍候...</p>
+    <p>系統連線與資料載入中，請稍候...</p>
   </div>
 
   <!-- 初次綁定／自助註冊畫面 -->
@@ -618,10 +614,9 @@
         </div>
         <div class="user-actions">
           <span id="displayRoleBadge" class="badge badge-green"></span>
-          <button id="refreshBtn" class="btn-refresh" onclick="manualRefresh()">🔄 更新</button>
+          <button id="refreshBtn" class="btn-refresh" onclick="loadInitData(true)">🔄 重新整理</button>
         </div>
       </div>
-      <div id="syncStatusText" class="sync-status"></div>
 
       <!-- 隊員特休假與補休餘額顯示 -->
       <div id="annualLeaveBar" class="annual-bar hidden"></div>
@@ -815,7 +810,6 @@
   const LIFF_ID = '2011658008-eoYGzl6C';
   const GAS_URL = 'https://script.google.com/macros/s/AKfycbxdem58PUDHtyIS7nmVhKTJsdCE9Kb4UxQ6FxzLMGAcoMau3kjG8P3RRiJDb3Ti01uIgQ/exec';
   const NO_REASON_TYPES = ['特休假', '補休', '喪假', '婚假', '國定假日'];
-  const CACHE_PREFIX = 'wugu_leave_cache_v3_';
 
   let currentUid = '';
   let currentTab = 'apply';
@@ -865,48 +859,6 @@
       Swal.fire('初始化失敗', String(err), 'error');
     }
   };
-
-  function getCacheKey(year = state.year, month = state.month, targetName = state.targetName) {
-    return `${CACHE_PREFIX}${currentUid}_${year}_${month}_${targetName || 'SELF'}`;
-  }
-
-  function readCache(key) {
-    try {
-      const raw = localStorage.getItem(key);
-      if (!raw) return null;
-      return JSON.parse(raw);
-    } catch (e) {
-      return null;
-    }
-  }
-
-  function writeCache(key, data) {
-    try {
-      const timeStr = new Date().toLocaleTimeString('zh-TW', {
-        hour12: false,
-        hour: '2-digit',
-        minute: '2-digit'
-      });
-      localStorage.setItem(key, JSON.stringify({ time: timeStr, ts: Date.now(), data }));
-      return timeStr;
-    } catch (e) {
-      return '';
-    }
-  }
-
-  function setSyncStatus(text, isBusy = false) {
-    const el = document.getElementById('syncStatusText');
-    if (el) el.textContent = text;
-    const btn = document.getElementById('refreshBtn');
-    if (btn) {
-      btn.disabled = isBusy;
-      btn.textContent = isBusy ? '同步中…' : '🔄 更新';
-    }
-  }
-
-  async function manualRefresh() {
-    await loadInitData(true);
-  }
 
   function escapeHtml(val) {
     return String(val == null ? '' : val)
@@ -1083,37 +1035,36 @@
     }
   }
 
-  async function loadInitData(forceRefresh = false) {
+  async function loadInitData(showToast = false) {
     const seq = ++loadSeq;
-    const reqYear = state.year;
-    const reqMonth = state.month;
-    const reqTarget = state.targetName;
-    const cacheKey = getCacheKey(reqYear, reqMonth, reqTarget);
-    const cached = !forceRefresh ? readCache(cacheKey) : null;
+    const refreshBtn = document.getElementById('refreshBtn');
+    if (refreshBtn) {
+      refreshBtn.disabled = true;
+      refreshBtn.textContent = '載入中…';
+    }
 
-    if (cached && cached.data && cached.data.status === 'success') {
-      document.getElementById('loadingView').classList.add('hidden');
-      applyInitData(cached.data);
-      setSyncStatus(`顯示快取（${cached.time}），背景同步最新資料中…`, true);
+    if (document.getElementById('mainView').classList.contains('hidden')) {
+      document.getElementById('loadingView').classList.remove('hidden');
     } else {
-      if (!forceRefresh) {
-        document.getElementById('loadingView').classList.remove('hidden');
-      }
-      setSyncStatus('正在同步最新資料…', true);
+      Swal.fire({
+        title: '資料載入中...',
+        allowOutsideClick: false,
+        didOpen: () => Swal.showLoading()
+      });
     }
 
     try {
       const data = await callGas({
         action: 'getInitData',
         uid: currentUid,
-        year: reqYear,
-        month: reqMonth,
-        targetName: reqTarget
+        year: state.year,
+        month: state.month,
+        targetName: state.targetName
       });
 
       if (seq !== loadSeq) return;
-
       document.getElementById('loadingView').classList.add('hidden');
+      if (Swal.isVisible()) Swal.close();
 
       if (data.status === 'unregistered') {
         document.getElementById('bindView').classList.remove('hidden');
@@ -1121,34 +1072,30 @@
         return;
       }
       if (data.status !== 'success') {
-        if (!cached) {
-          Swal.fire('載入失敗', data.message || '未知錯誤', 'error');
-        }
-        setSyncStatus('同步失敗，請稍後按「更新」重試', false);
+        Swal.fire('載入失敗', data.message || '未知錯誤', 'error');
         return;
       }
 
-      const timeStr = writeCache(cacheKey, data);
       applyInitData(data);
-      setSyncStatus(timeStr ? `已同步最新資料（${timeStr}）` : '已同步最新資料', false);
-      if (forceRefresh) {
+      if (showToast) {
         Swal.fire({
           toast: true,
           position: 'top-end',
           icon: 'success',
           title: '已更新至最新資料',
           showConfirmButton: false,
-          timer: 1500
+          timer: 1400
         });
       }
     } catch (err) {
       if (seq !== loadSeq) return;
       document.getElementById('loadingView').classList.add('hidden');
-      if (cached && cached.data) {
-        setSyncStatus(`網路不穩，目前顯示快取（${cached.time}）`, false);
-      } else {
-        Swal.fire('連線失敗', String(err), 'error');
-        setSyncStatus('連線失敗，請按「更新」重試', false);
+      if (Swal.isVisible()) Swal.close();
+      Swal.fire('連線失敗', String(err), 'error');
+    } finally {
+      if (refreshBtn) {
+        refreshBtn.disabled = false;
+        refreshBtn.textContent = '🔄 重新整理';
       }
     }
   }
@@ -1547,7 +1494,6 @@
     const isRest = (dow === 0 || dow === 3);
     const isBeyondLimit = target > maxDate;
     const isTemp = !isPast && workingDays <= 3;
-    // 職務為「班長」者不受額度限制
     const isFull = state.isQuotaExempt ? false : (q.s1 <= 0 && q.s2 <= 0);
     const isFullAllDay = state.isQuotaExempt ? false : ((cat === 'graveyard') ? (q.s1 <= 0) : (q.s1 <= 0 || q.s2 <= 0));
     const holidayName = state.holidays[dateStr] || '';
@@ -1560,7 +1506,6 @@
   function isDateSpecialForPeriod(dateStr, period) {
     const s = getDateStatus(dateStr);
     if (s.isTemp) return true;
-    // 職務為「班長」者不受額度限制，僅判斷臨時請假
     if (state.isQuotaExempt) return false;
     const effPeriod = s.isHoliday ? '全天' : period;
     const cat = getShiftCategory(state.activeUser.shift);
