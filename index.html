@@ -1560,7 +1560,7 @@
     if (state.isHR) {
       noticeEl.textContent = '人事模式：不限月份與休息日限制';
     } else if (state.isQuotaExempt) {
-      noticeEl.textContent = `班長職務不受當日請假人數上限限制（開放至 ${formatYMD(maxD)}）`;
+      noticeEl.textContent = `班長職務不受當日請假人數上限限制，但須經人事確認與領班核章（開放至 ${formatYMD(maxD)}）`;
     } else {
       noticeEl.textContent = `開放請假至 ${formatYMD(maxD)}（週三、週日為休息日；國定假日可點選登記不出勤）`;
     }
@@ -1713,6 +1713,7 @@
   function onDateOrPeriodChange() {
     const holidayMode = isHolidayMode();
     const isSpecial = hasSpecialSelected();
+    const isLeaderLeave = !state.isHR && state.isQuotaExempt && state.selectedDates.length > 0;
 
     document.getElementById('formSectionTitle').textContent = holidayMode ? '國定假日不出勤確認' : '填寫假單明細';
     document.getElementById('holidayBanner').classList.toggle('hidden', !holidayMode);
@@ -1736,6 +1737,9 @@
       specialAlert.innerHTML = holidayMode
         ? '⚠️ 所選國定假日屬於「<strong>3 個工作天內</strong>（不含六、日）」或「<strong>當日不出勤人數已達上限</strong>」，請於下方填寫補充事由，送出後將轉入<strong>特例與臨時請假表單</strong>（經人事確認與領班核章後始生效）。'
         : '⚠️ 您選取的日期中包含「<strong>3 個工作天內臨時請假</strong>（不含六、日）」或「<strong>所選時段額滿</strong>」，送出時系統將自動拆單：正常日期直接登記，特例日期轉入<strong>特例與臨時請假表單</strong>（須填寫事由，並經人事確認與領班核章後始生效）。';
+    } else if (isLeaderLeave) {
+      specialAlert.style.display = 'block';
+      specialAlert.innerHTML = 'ℹ️ <strong>班長請假不受名額限制</strong>，送出後將依序經過<strong>「人事確認 → 領班核章」</strong>，核准後自動轉入正式假單。';
     } else {
       specialAlert.style.display = 'none';
     }
@@ -1932,7 +1936,7 @@
     } else if (res.status === 'special_submitted') {
       await Swal.fire({
         icon: 'warning',
-        title: holidayMode ? '已送出國定假日特例申請' : '已送出特例請假申請',
+        title: state.isQuotaExempt ? '已送出班長請假申請' : (holidayMode ? '已送出國定假日特例申請' : '已送出特例請假申請'),
         html:
           `<div style="text-align:left; font-size:15px; line-height:1.6;">` +
           `${res.specialDates.map(escapeHtml).join('<br>')}<br><br>` +
@@ -2040,6 +2044,11 @@
       if (cat === 'night') quotaText = `下午 ${item.remainS1} 人／晚上 ${item.remainS2} 人`;
       else if (cat === 'graveyard') quotaText = `剩餘 ${item.remainS1} 人`;
 
+      const isLeaderItem = item.roleTitle === '班長';
+      const quotaPillHtml = isLeaderItem
+        ? `<div class="quota-pill"><span class="nowrap">📊 班長職務不受當日人數上限限制</span></div>`
+        : `<div class="quota-pill"><span class="nowrap">📊 當日剩餘額度：</span><span class="nowrap">${quotaText}</span><span class="nowrap">（上限 ${item.quotaLimit} 人）</span></div>`;
+
       return `
         <div class="special-card">
           <div class="special-row">
@@ -2052,11 +2061,7 @@
             <span class="badge badge-orange">${escapeHtml(item.specialType)}</span>
           </div>
           <div style="margin:6px 0; color:#333;">事由：${escapeHtml(item.reason || '無')}</div>
-          <div class="quota-pill">
-            <span class="nowrap">📊 當日剩餘額度：</span>
-            <span class="nowrap">${quotaText}</span>
-            <span class="nowrap">（上限 ${item.quotaLimit} 人）</span>
-          </div>
+          ${quotaPillHtml}
           <div class="special-row" style="margin-top:8px;">
             <span class="nowrap">人事：<span class="badge ${item.hrStatus === '已確認' ? 'badge-green' : 'badge-orange'}">${escapeHtml(item.hrStatus)}</span></span>
             <span class="nowrap">領班：<span class="badge ${item.foremanStatus === '已核章' ? 'badge-green' : 'badge-orange'}">${escapeHtml(item.foremanStatus)}</span></span>
