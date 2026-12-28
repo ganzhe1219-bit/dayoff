@@ -1495,7 +1495,7 @@
     if (nextMonth > 12) { nextMonth = 1; nextYear++; }
     if (nextMonth < 1) { nextMonth = 12; nextYear--; }
 
-    if (!state.isHR && !state.canViewAllShifts && delta > 0) {
+    if (!state.isHR && !state.isDirectNoLimit && !state.canViewAllShifts && delta > 0) {
       const maxD = getMaxAllowedDate();
       const maxVal = maxD.getFullYear() * 12 + (maxD.getMonth() + 1);
       const nextVal = nextYear * 12 + nextMonth;
@@ -1589,7 +1589,7 @@
     if (state.isHR) {
       noticeEl.textContent = '人事模式：不限月份與休息日限制';
     } else if (state.isDirectNoLimit) {
-      noticeEl.textContent = `領班／人事／行政請假不受名額限制，送出直接准假（開放至 ${formatYMD(maxD)}）`;
+      noticeEl.textContent = '領班／人事／行政模式：開放全部日期（含週三、週日），不限名額直接准假';
     } else if (state.isQuotaExempt) {
       noticeEl.textContent = `班長職務不受當日請假人數上限限制，但須經人事確認與領班核章（開放至 ${formatYMD(maxD)}）`;
     } else {
@@ -1599,7 +1599,7 @@
     const nextBtn = document.getElementById('nextMonthBtn');
     const maxVal = maxD.getFullYear() * 12 + (maxD.getMonth() + 1);
     const curVal = state.year * 12 + state.month;
-    nextBtn.disabled = (!state.isHR && curVal >= maxVal);
+    nextBtn.disabled = (!state.isHR && !state.isDirectNoLimit && curVal >= maxVal);
 
     const cat = getShiftCategory(state.activeUser.shift);
     const lbl1 = (cat === 'night') ? '午' : '早';
@@ -1643,11 +1643,11 @@
         cell.classList.add('sub-duty');
         tagHtml = `<span class="q-sub">已排<br>代班</span>`;
         isSubBlocked = !state.isHR;
-      } else if (isPast && !state.isHR) {
+      } else if (isPast && !state.isHR && !state.isDirectNoLimit) {
         cell.classList.add('past');
         tagHtml = `<span class="q-muted">-</span>`;
         clickable = false;
-      } else if (isHoliday && isBeyondLimit && !state.isHR) {
+      } else if (isHoliday && isBeyondLimit && !state.isHR && !state.isDirectNoLimit) {
         cell.classList.add('locked');
         tagHtml = `<span class="q-holiday">國假</span><br><span class="q-muted">未開放</span>`;
         clickable = false;
@@ -1664,11 +1664,11 @@
           const remainAll = (cat === 'graveyard') ? q.s1 : Math.min(q.s1, q.s2);
           tagHtml = `<span class="q-holiday">國假</span><br><span class="q-ok">剩${remainAll}</span>`;
         }
-      } else if (isRest && !state.isHR) {
+      } else if (isRest && !state.isHR && !state.isDirectNoLimit) {
         cell.classList.add('rest');
         tagHtml = `<span class="q-muted">休息日</span>`;
         clickable = false;
-      } else if (isBeyondLimit && !state.isHR) {
+      } else if (isBeyondLimit && !state.isHR && !state.isDirectNoLimit) {
         cell.classList.add('locked');
         tagHtml = `<span class="q-muted">未開放</span>`;
         clickable = false;
