@@ -152,7 +152,7 @@
     .badge-pink { background: var(--holiday-light); color: var(--holiday); }
 
     /* 分頁切換 */
-    .tabs { display: flex; gap: 6px; margin-bottom: 14px; }
+    .tabs { display: flex; gap: 6px; margin-bottom: 14px; flex-wrap: wrap; }
     .tab-btn {
       flex: 1;
       padding: 11px 6px;
@@ -166,6 +166,11 @@
     }
     #hrTabs .tab-btn {
       font-size: 12px;
+      padding: 9px 4px;
+      min-width: 30%;
+    }
+    #foremanTabs .tab-btn {
+      font-size: 13px;
       padding: 10px 4px;
     }
     .tab-btn.active { background: var(--primary); color: #fff; }
@@ -587,6 +592,7 @@
         <option value="廚餘班">廚餘班</option>
         <option value="大夜班">大夜班</option>
         <option value="班長">班長</option>
+        <option value="行政">行政</option>
         <option value="人事">人事</option>
         <option value="領班">領班</option>
       </select>
@@ -598,6 +604,7 @@
         <option value="駕駛">駕駛</option>
         <option value="隨車員">隨車員</option>
         <option value="班長">班長</option>
+        <option value="行政">行政</option>
       </select>
     </div>
     <button class="btn-submit" onclick="submitBind()">確認註冊並綁定</button>
@@ -624,7 +631,7 @@
 
       <!-- 人事專屬：切換成為任意隊員操作 -->
       <div id="hrProxyBox" class="form-group hidden" style="margin-top:12px; padding-top:12px; border-top:1px dashed #ccc;">
-        <label style="color:var(--warn);">🔧 人事代操作模式（可切換任意隊員）</label>
+        <label style="color:var(--warn);">🔧 人事代操作模式（可切換任意人員）</label>
         <select id="proxySelect" onchange="onProxyChange()"></select>
       </div>
 
@@ -635,7 +642,7 @@
       </div>
     </div>
 
-    <!-- 隊員／班長分頁按鈕 -->
+    <!-- 隊員／班長／行政分頁按鈕 -->
     <div id="memberTabs" class="tabs hidden">
       <button class="tab-btn active" id="tabApplyBtn" onclick="switchTab('apply')">📅 我要請假</button>
       <button class="tab-btn" id="tabHistoryBtn" onclick="switchTab('history')">📋 我的假單</button>
@@ -646,6 +653,8 @@
     <div id="foremanTabs" class="tabs hidden">
       <button class="tab-btn active" id="fmTabReviewBtn" onclick="switchForemanTab('review')">📝 待核章</button>
       <button class="tab-btn" id="fmTabOverviewBtn" onclick="switchForemanTab('overview')">👥 差勤查詢</button>
+      <button class="tab-btn" id="fmTabApplyBtn" onclick="switchForemanTab('apply')">📅 我要請假</button>
+      <button class="tab-btn" id="fmTabHistoryBtn" onclick="switchForemanTab('history')">📋 我的假單</button>
     </div>
 
     <!-- 人事專屬看板分頁按鈕 -->
@@ -654,6 +663,8 @@
       <button class="tab-btn" id="hrTabSubBtn" onclick="switchHrTab('sub')">🔄 代班</button>
       <button class="tab-btn" id="hrTabHolidayBtn" onclick="switchHrTab('holiday')">🏖️ 國假</button>
       <button class="tab-btn" id="hrTabOverviewBtn" onclick="switchHrTab('overview')">👥 差勤查詢</button>
+      <button class="tab-btn" id="hrTabApplyBtn" onclick="switchHrTab('apply')">📅 我要請假</button>
+      <button class="tab-btn" id="hrTabHistoryBtn" onclick="switchHrTab('history')">📋 我的假單</button>
     </div>
 
     <!-- 隊員分頁 1：行事曆訂位 + 假單填寫 -->
@@ -823,6 +834,7 @@
     isHR: false,
     isForeman: false,
     isLeader: false,
+    isDirectNoLimit: false,
     isQuotaExempt: false,
     canViewAllShifts: false,
     allShiftsCalendar: {},
@@ -926,7 +938,15 @@
     state.isHR = data.isHR;
     state.isForeman = data.isForeman;
     state.isLeader = Boolean(data.isLeader);
-    state.isQuotaExempt = Boolean(data.isQuotaExempt || (data.activeUser && data.activeUser.roleTitle === '班長'));
+    state.isDirectNoLimit = Boolean(
+      data.isDirectNoLimit ||
+      (data.activeUser && (
+        ['領班', '人事', '行政'].includes(data.activeUser.role) ||
+        ['領班', '人事', '行政'].includes(data.activeUser.roleTitle) ||
+        ['領班', '人事', '行政'].includes(data.activeUser.shift)
+      ))
+    );
+    state.isQuotaExempt = Boolean(data.isQuotaExempt || state.isDirectNoLimit || (data.activeUser && data.activeUser.roleTitle === '班長'));
     state.canViewAllShifts = Boolean(data.canViewAllShifts);
     state.allShiftsCalendar = data.allShiftsCalendar || {};
     state.isActingAsMember = data.isActingAsMember;
@@ -986,32 +1006,34 @@
     const showHrBoard = state.isHR && !state.isActingAsMember;
     const showForemanBoard = state.isForeman && !state.isHR;
 
-    document.getElementById('annualLeaveBar').classList.toggle('hidden', !showMemberUI);
-    document.getElementById('compLeaveBar').classList.toggle('hidden', !showMemberUI);
+    // 領班、人事、隊員皆顯示特休與補休餘額
+    document.getElementById('annualLeaveBar').classList.remove('hidden');
+    document.getElementById('compLeaveBar').classList.remove('hidden');
+    const al = state.annualLeave;
+    document.getElementById('annualLeaveBar').innerHTML =
+      `<span class="nowrap">🌴 特休假剩餘：${al.remaining} 天</span>` +
+      `<span class="nowrap" style="font-weight:normal; font-size:14px;">（總計 ${al.total} 天／已請 ${al.used} 天）</span>`;
+
     document.getElementById('memberTabs').classList.toggle('hidden', !showMemberUI);
     document.getElementById('tabOverviewBtn').classList.toggle('hidden', !state.canViewAllShifts || state.isActingAsMember || !showMemberUI);
     document.getElementById('hrTabs').classList.toggle('hidden', !showHrBoard);
     document.getElementById('foremanTabs').classList.toggle('hidden', !showForemanBoard);
 
+    // 統一先渲染個人請假與假單區塊，讓領班／人事切換過去就能直接使用
+    renderPeriodOptions();
+    renderCompLeaveBar();
+    renderCalendar();
+    renderSelectedChips();
+    onDateOrPeriodChange();
+    renderMyLeaves();
+
     if (showMemberUI) {
       document.getElementById('reviewSection').classList.add('hidden');
       document.getElementById('substituteSection').classList.add('hidden');
       document.getElementById('holidayBatchSection').classList.add('hidden');
-      const al = state.annualLeave;
-      document.getElementById('annualLeaveBar').innerHTML =
-        `<span class="nowrap">🌴 特休假剩餘：${al.remaining} 天</span>` +
-        `<span class="nowrap" style="font-weight:normal; font-size:14px;">（總計 ${al.total} 天／已請 ${al.used} 天）</span>`;
-      renderPeriodOptions();
-      renderCompLeaveBar();
-      renderCalendar();
-      renderSelectedChips();
-      onDateOrPeriodChange();
-      renderMyLeaves();
       if (state.canViewAllShifts) renderOverviewCalendar();
       switchTab(currentTab);
     } else if (showHrBoard) {
-      document.getElementById('applySection').classList.add('hidden');
-      document.getElementById('historySection').classList.add('hidden');
       document.getElementById('hrTabSpecialBtn').textContent = `📝 特例 (${state.specialLeaves.length})`;
       document.getElementById('hrTabSubBtn').textContent = `🔄 代班 (${state.pendingSubstitutes.length})`;
       document.getElementById('hrTabHolidayBtn').textContent = `🏖️ 國假`;
@@ -1024,8 +1046,6 @@
       renderOverviewCalendar();
       switchHrTab(currentHrTab);
     } else if (showForemanBoard) {
-      document.getElementById('applySection').classList.add('hidden');
-      document.getElementById('historySection').classList.add('hidden');
       document.getElementById('substituteSection').classList.add('hidden');
       document.getElementById('holidayBatchSection').classList.add('hidden');
       document.getElementById('reviewTitle').textContent = `待領班核章申請（共 ${state.specialLeaves.length} 筆）`;
@@ -1117,10 +1137,14 @@
     document.getElementById('substituteSection').classList.toggle('hidden', tab !== 'sub');
     document.getElementById('holidayBatchSection').classList.toggle('hidden', tab !== 'holiday');
     document.getElementById('overviewSection').classList.toggle('hidden', tab !== 'overview');
+    document.getElementById('applySection').classList.toggle('hidden', tab !== 'apply');
+    document.getElementById('historySection').classList.toggle('hidden', tab !== 'history');
     document.getElementById('hrTabSpecialBtn').classList.toggle('active', tab === 'special');
     document.getElementById('hrTabSubBtn').classList.toggle('active', tab === 'sub');
     document.getElementById('hrTabHolidayBtn').classList.toggle('active', tab === 'holiday');
     document.getElementById('hrTabOverviewBtn').classList.toggle('active', tab === 'overview');
+    document.getElementById('hrTabApplyBtn').classList.toggle('active', tab === 'apply');
+    document.getElementById('hrTabHistoryBtn').classList.toggle('active', tab === 'history');
     if (tab === 'holiday') loadHolidayBatchStatus();
     if (tab === 'overview') renderOverviewCalendar();
   }
@@ -1129,8 +1153,12 @@
     currentForemanTab = tab;
     document.getElementById('reviewSection').classList.toggle('hidden', tab !== 'review');
     document.getElementById('overviewSection').classList.toggle('hidden', tab !== 'overview');
+    document.getElementById('applySection').classList.toggle('hidden', tab !== 'apply');
+    document.getElementById('historySection').classList.toggle('hidden', tab !== 'history');
     document.getElementById('fmTabReviewBtn').classList.toggle('active', tab === 'review');
     document.getElementById('fmTabOverviewBtn').classList.toggle('active', tab === 'overview');
+    document.getElementById('fmTabApplyBtn').classList.toggle('active', tab === 'apply');
+    document.getElementById('fmTabHistoryBtn').classList.toggle('active', tab === 'history');
     if (tab === 'overview') renderOverviewCalendar();
   }
 
@@ -1504,6 +1532,7 @@
   }
 
   function isDateSpecialForPeriod(dateStr, period) {
+    if (state.isHR || state.isDirectNoLimit) return false;
     const s = getDateStatus(dateStr);
     if (s.isTemp) return true;
     if (state.isQuotaExempt) return false;
@@ -1559,6 +1588,8 @@
     const noticeEl = document.getElementById('calNotice');
     if (state.isHR) {
       noticeEl.textContent = '人事模式：不限月份與休息日限制';
+    } else if (state.isDirectNoLimit) {
+      noticeEl.textContent = `領班／人事／行政請假不受名額限制，送出直接准假（開放至 ${formatYMD(maxD)}）`;
     } else if (state.isQuotaExempt) {
       noticeEl.textContent = `班長職務不受當日請假人數上限限制，但須經人事確認與領班核章（開放至 ${formatYMD(maxD)}）`;
     } else {
@@ -1625,7 +1656,7 @@
         cell.title = holidayName;
         if (isFullAllDay) {
           tagHtml = `<span class="q-holiday">國假</span><br><span class="q-zero">${state.isHR ? '已滿人事' : '已滿特例'}</span>`;
-        } else if (isTemp && !state.isHR) {
+        } else if (isTemp && !state.isHR && !state.isDirectNoLimit) {
           tagHtml = `<span class="q-holiday">國假</span><br><span class="q-warn">臨時特例</span>`;
         } else if (state.isQuotaExempt) {
           tagHtml = `<span class="q-holiday">國假</span><br><span class="q-ok">不限</span>`;
@@ -1646,7 +1677,7 @@
         tagHtml = state.isHR
           ? `<span class="q-zero">已滿<br>人事</span>`
           : `<span class="q-zero">已滿<br>特例</span>`;
-      } else if (isTemp && !state.isHR) {
+      } else if (isTemp && !state.isHR && !state.isDirectNoLimit) {
         cell.classList.add('special');
         tagHtml = `<span class="q-warn">臨時<br>特例</span>`;
       } else {
@@ -1705,7 +1736,7 @@
   }
 
   function hasSpecialSelected() {
-    if (state.isHR) return false;
+    if (state.isHR || state.isDirectNoLimit) return false;
     const period = isHolidayMode() ? '全天' : (document.getElementById('periodSelect').value || '全天');
     return state.selectedDates.some(d => isDateSpecialForPeriod(d, period));
   }
@@ -1713,7 +1744,7 @@
   function onDateOrPeriodChange() {
     const holidayMode = isHolidayMode();
     const isSpecial = hasSpecialSelected();
-    const isLeaderLeave = !state.isHR && state.isQuotaExempt && state.selectedDates.length > 0;
+    const isLeaderLeave = !state.isHR && !state.isDirectNoLimit && state.isQuotaExempt && state.selectedDates.length > 0;
 
     document.getElementById('formSectionTitle').textContent = holidayMode ? '國定假日不出勤確認' : '填寫假單明細';
     document.getElementById('holidayBanner').classList.toggle('hidden', !holidayMode);
@@ -1726,7 +1757,7 @@
         .map(d => `📅 <strong>${escapeHtml(d)}</strong>（${escapeHtml(state.holidays[d])}）`)
         .join('<br>');
       document.getElementById('holidayBannerDetail').innerHTML = detailHtml;
-      document.getElementById('holidaySubHint').textContent = (state.activeUser && state.activeUser.needSub === '是')
+      document.getElementById('holidaySubHint').textContent = (!state.isDirectNoLimit && state.activeUser && state.activeUser.needSub === '是')
         ? '※ 您屬於需代班人員，送出後將顯示「申請中（待排代班）」，待人事排定代班後轉為「已准假」。'
         : '※ 您無須安排代班，送出後即顯示「已准假」。';
     }
