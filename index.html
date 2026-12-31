@@ -755,7 +755,7 @@
     <!-- 隊員分頁 2：我的假單與銷假 -->
     <div id="historySection" class="card hidden">
       <h2>近期假單紀錄（最新 20 筆）</h2>
-      <p style="font-size:14px; color:#666; margin-top:0;">※ 隊員自行銷假須於請假日前 <strong>3 個工作天</strong>（不含六、日）完成，逾期請洽人事承辦。</p>
+      <p style="font-size:14px; color:#666; margin-top:0;">※ 尚未核章的特例申請可直接按「撤回申請」；已轉入正式假單者，自行銷假須於請假日前 <strong>3 個工作天</strong>（不含六、日）完成，逾期請洽人事承辦。</p>
       <div id="myLeavesList"></div>
     </div>
 
@@ -850,6 +850,7 @@
     holidayList: [],
     compLeaves: [],
     myLeaves: [],
+    mySpecialLeaves: [],
     specialLeaves: [],
     pendingSubstitutes: [],
     selectedDates: [],
@@ -959,6 +960,7 @@
     state.holidayList = data.holidayList || [];
     state.compLeaves = data.compLeaves || [];
     state.myLeaves = data.myLeaves || [];
+    state.mySpecialLeaves = data.mySpecialLeaves || [];
     state.specialLeaves = data.specialLeaves || [];
     state.pendingSubstitutes = data.pendingSubstitutes || [];
 
@@ -2006,43 +2008,78 @@
 
   function renderMyLeaves() {
     const container = document.getElementById('myLeavesList');
-    if (state.myLeaves.length === 0) {
+    const specials = state.mySpecialLeaves || [];
+    const normals = state.myLeaves || [];
+
+    if (specials.length === 0 && normals.length === 0) {
       container.innerHTML = '<p style="color:#888; font-size:15px;">尚無請假紀錄</p>';
       return;
     }
-    container.innerHTML = state.myLeaves.map(l => {
-      const isCancelled = l.status.includes('已銷假');
-      const isPendingSub = l.status.includes('待排');
-      const { workingDays } = getDateStatus(l.date);
-      const canCancel = !isCancelled && (state.isHR || workingDays >= 3);
-      const badgeCls = isCancelled ? 'badge-blue' : (isPendingSub ? 'badge-orange' : 'badge-green');
-      const subHtml = l.substitute
-        ? `<span class="nowrap" style="font-size:14px; color:#555;">代班：${escapeHtml(l.substitute)}</span>`
-        : (isPendingSub ? `<span class="nowrap" style="font-size:14px; color:#e65100;">代班：尚未排定</span>` : '');
-      const actionHtml = isCancelled
-        ? ''
-        : (canCancel
-            ? `<button class="btn-cancel" onclick="cancelLeave(${l.rowIndex},'${escapeAttr(l.applyTime)}','${escapeAttr(l.name)}','${escapeAttr(l.date)}')">銷假</button>`
-            : `<button class="btn-cancel-expired" onclick="showCancelExpiredAlert('${escapeAttr(l.date)}')">逾銷假期限</button>`);
-      const holidayBadge = l.leaveType === '國定假日' ? `<span class="badge badge-pink">不扣假</span>` : '';
 
-      return `
-        <div class="leave-item">
-          <div>
+    let html = '';
+
+    if (specials.length > 0) {
+      html += `<div style="font-size:14px; font-weight:bold; color:#e65100; margin:6px 0 8px;">⏳ 審核中的特例／臨時請假申請（尚未核章）</div>`;
+      html += specials.map(s => {
+        const progress = s.hrStatus === '待人事確認' ? '待人事確認' : '人事已確認・待領班核章';
+        return `
+          <div class="leave-item" style="background:#fff8e1; padding:10px; border-radius:10px; margin-bottom:8px; border:1px solid #ffe082;">
             <div>
-              <strong class="nowrap">${escapeHtml(l.date)}（${escapeHtml(l.period)}）</strong>
-              <span class="nowrap">・${escapeHtml(l.leaveType)}</span>
-              ${holidayBadge}
+              <div>
+                <strong class="nowrap">${escapeHtml(s.date)}（${escapeHtml(s.period)}）</strong>
+                <span class="nowrap">・${escapeHtml(s.leaveType)}</span>
+              </div>
+              <div class="leave-meta">
+                <span class="badge badge-orange">${escapeHtml(progress)}</span>
+                <span style="font-size:13px; color:#666;">${escapeHtml(s.specialType)}</span>
+              </div>
             </div>
-            <div class="leave-meta">
-              <span class="badge ${badgeCls}">${escapeHtml(l.status)}</span>
-              ${subHtml}
-            </div>
+            <button class="btn-cancel" style="background:#ef6c00;" onclick="cancelSpecial(${s.rowIndex},'${escapeAttr(s.applyTime)}','${escapeAttr(s.name)}','${escapeAttr(s.date)}')">撤回申請</button>
           </div>
-          ${actionHtml}
-        </div>
-      `;
-    }).join('');
+        `;
+      }).join('');
+    }
+
+    if (normals.length > 0) {
+      if (specials.length > 0) {
+        html += `<div style="font-size:14px; font-weight:bold; color:#1b5e20; margin:14px 0 4px;">📄 已登記假單紀錄</div>`;
+      }
+      html += normals.map(l => {
+        const isCancelled = l.status.includes('已銷假');
+        const isPendingSub = l.status.includes('待排');
+        const { workingDays } = getDateStatus(l.date);
+        const canCancel = !isCancelled && (state.isHR || workingDays >= 3);
+        const badgeCls = isCancelled ? 'badge-blue' : (isPendingSub ? 'badge-orange' : 'badge-green');
+        const subHtml = l.substitute
+          ? `<span class="nowrap" style="font-size:14px; color:#555;">代班：${escapeHtml(l.substitute)}</span>`
+          : (isPendingSub ? `<span class="nowrap" style="font-size:14px; color:#e65100;">代班：尚未排定</span>` : '');
+        const actionHtml = isCancelled
+          ? ''
+          : (canCancel
+              ? `<button class="btn-cancel" onclick="cancelLeave(${l.rowIndex},'${escapeAttr(l.applyTime)}','${escapeAttr(l.name)}','${escapeAttr(l.date)}')">銷假</button>`
+              : `<button class="btn-cancel-expired" onclick="showCancelExpiredAlert('${escapeAttr(l.date)}')">逾銷假期限</button>`);
+        const holidayBadge = l.leaveType === '國定假日' ? `<span class="badge badge-pink">不扣假</span>` : '';
+
+        return `
+          <div class="leave-item">
+            <div>
+              <div>
+                <strong class="nowrap">${escapeHtml(l.date)}（${escapeHtml(l.period)}）</strong>
+                <span class="nowrap">・${escapeHtml(l.leaveType)}</span>
+                ${holidayBadge}
+              </div>
+              <div class="leave-meta">
+                <span class="badge ${badgeCls}">${escapeHtml(l.status)}</span>
+                ${subHtml}
+              </div>
+            </div>
+            ${actionHtml}
+          </div>
+        `;
+      }).join('');
+    }
+
+    container.innerHTML = html;
   }
 
   function renderSpecialLeaves() {
@@ -2203,6 +2240,28 @@
       await loadInitData(true);
     } else {
       Swal.fire('銷假失敗', res.message, 'error');
+    }
+  }
+
+  async function cancelSpecial(rowIndex, applyTime, name, date) {
+    const ok = await Swal.fire({
+      title: '確定要撤回此筆特例申請嗎？',
+      text: `撤回後，${date} 將從人事／領班的待審核清單移除，您也可以重新申請。`,
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonText: '確定撤回',
+      cancelButtonText: '保留申請',
+      confirmButtonColor: '#ef6c00'
+    });
+    if (!ok.isConfirmed) return;
+
+    Swal.fire({ title: '撤回處理中...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+    const res = await callGas({ action: 'cancelSpecial', uid: currentUid, rowIndex, applyTime, name, date });
+    if (res.status === 'success') {
+      await Swal.fire('已撤回', res.message, 'success');
+      await loadInitData(true);
+    } else {
+      Swal.fire('撤回失敗', res.message, 'error');
     }
   }
 </script>
